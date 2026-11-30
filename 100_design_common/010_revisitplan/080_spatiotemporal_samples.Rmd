@@ -266,8 +266,6 @@ Cleaning is required with regard to the startup period:
   - Note that we currently don't correct '`year_first` mismatches' between modules in the same module combo (see `mod_scheme_ps_different_1styr` object).
 It requires calculation of module-level spatial sample sizes in poststrata.
 See the _missing functionality_ in section \@ref(moco).
-- SURFINSTGAUGE and SPATPOSITGAUGE activities in groundwater schemes (3-year periodicity) must require the presence of a corresponding GWINST activity (6-year periodicity) in the same or a preceding period in order to be relevant.
-This will drop about half of the SURFINSTGAUGE activities in groundwater schemes during the first 3-year cycle.
 - drop FAGs that miss their foregoing FAGs with a lower rank.
 
 Further, if ADHOC activities were introduced, we drop all those that don't have a start date that matches that of another (non-biotic) activity at the same location, in the same scheme x module combo x panel set x stratum.
@@ -385,35 +383,6 @@ scheme_moco_ps_spsubset_fag_stratum_sppost_spsamples_calendar <-
     )
   ) %>%
   select(-delay) %>%
-  # drop SURFINSTGAUGE & SPATPOSITGAUGE activities in groundwater schemes that
-  # take place earlier than the first corresponding GWINST FAG. Note that we
-  # can't use the FAG rank to accomplish this, since SURFINSTGAUGE & GWINST
-  # share the same rank (i.e. they are preferably carried out in the same date
-  # interval).
-  mutate(
-    first_date_gwinst = min(
-      date_start[str_detect(field_activity_group, "GWINST")],
-      ymd("21000101"),
-      na.rm = TRUE
-    ),
-    .by = c(
-      scheme,
-      module_combo_code,
-      panel_set,
-      stratum,
-      sp_poststratum,
-      grts_address
-    )
-  ) %>%
-  filter(
-    (
-      str_detect(scheme, "^GW") &
-        str_detect(field_activity_group, "GAUGE") &
-        date_start >= first_date_gwinst
-    ) |
-      !str_detect(scheme, "^GW") |
-      !str_detect(field_activity_group, "GAUGE")
-  ) %>%
   # Wait at least 3 months after diver installation (this can also be in SURF)
   # to execute a READDIVER FAG. This drops the READDIVER occasions that have the
   # same or an older date interval as their corresponding INST FAG. The
@@ -466,7 +435,6 @@ scheme_moco_ps_spsubset_fag_stratum_sppost_spsamples_calendar <-
     }
   } %>%
   select(!c(
-    first_date_gwinst,
     first_date_diverinst,
     memship_alignfastest,
     panel_enddate_addition,
