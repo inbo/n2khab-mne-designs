@@ -1610,11 +1610,11 @@ fieldwork_shortterm_prioritization_by_stratum <-
     wait_obsolete_types = stratum %in% c("6410_ve", "6510_hus") &
       (
         # don't pursue locations (including LOCEVAL FAGs) that only belong to
-        # panel set 2, except for planned READDIVER, CLEAN & SHALLSAMP FAGs
+        # panel set 2, except for planned LEVREAD, CLEAN & SHALLSAMP FAGs
         # (i.e. applicable to already installed locations)
         (
           !str_detect(scheme_ps_targetpanels_served, ":PS1") &
-            !str_detect(field_activity_group, "^GW.*(LEVREADDIVER|SHALL)")
+            !str_detect(field_activity_group, "^GW.*(LEVREAD|SHALL)")
           ) |
           # for panel set 1, don't perform new installations in these types, but
           # other activities including LOCEVAL can still be planned

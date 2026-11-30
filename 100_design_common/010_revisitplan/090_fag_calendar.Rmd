@@ -115,7 +115,7 @@ fag_stratum_grts_calendar_cycleid <-
     # scheme x moco x panel set
     fag_is_auxiliary = str_detect(
       field_activity_group,
-      "LOCEVAL|INST|SPATPOSIT|LEVREADDIVER|SAMPLPOINT"
+      "LOCEVAL|INST|SPATPOSIT|LEVREADDIVER|GWSURFLEVREAD|SAMPLPOINT"
     ),
     # some auxiliary FAGs are clustered as a common 'simplified FAG'; they are
     # deemed sufficiently compatible to consider them 'equal'; a single FAG will
@@ -251,9 +251,10 @@ A lower rank will receive higher priority; it will be used to replace other FAGs
 simplified_fag_ranks <-
   tribble(
     ~fag_simplified, ~field_activity_group, ~simplification_rank,
-    "GWLEVREAD", "GWSURFLEVREADDIVERMAN", 1L,
-    "GWLEVREAD", "GWLEVREADDIVERMAN", 2L,
-    "GWLEVREAD", "GWLEVREADDIVER", 3L
+    "GWLEVREAD", "GWSURFLEVREAD", 1L,
+    "GWLEVREAD", "GWSURFLEVREADDIVERMAN", 2L,
+    "GWLEVREAD", "GWLEVREADDIVERMAN", 3L,
+    "GWLEVREAD", "GWLEVREADDIVER", 4L
   ) %>%
   mutate(
     fag_simplified = factor(
@@ -629,10 +630,11 @@ units_extra_0.13.1 <-
     join_by(scheme, stratum, grts_address)
   )
 
-# create helper object with first READDIVER occasion in new calendar
+# create helper object with first READDIVER|GWSURFLEVREAD occasion in new
+# calendar
 first_diverreads_new <-
   fag_stratum_grts_calendar_result %>%
-  filter(str_detect(field_activity_group, "READDIVER")) %>%
+  filter(str_detect(field_activity_group, "READDIVER|GWSURFLEVREAD")) %>%
   summarize(
     first_date_start = min(date_start),
     .by = c(stratum, grts_address, field_activity_group)
