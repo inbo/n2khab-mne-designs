@@ -385,11 +385,20 @@ scheme_moco_ps_spsubset_fag_stratum_sppost_spsamples_calendar <-
   select(-delay) %>%
   # Wait at least 3 months after diver installation (this can also be in SURF)
   # to execute a READDIVER FAG. This drops the READDIVER occasions that have the
-  # same or an older date interval as their corresponding INST FAG. The
-  # remaining READDIVER occasions will mostly have a lag of 6 months.
+  # same or an older date interval as their corresponding INST FAG. In schemes
+  # where sampling occurs, READDIVER occasions should not start earlier than the
+  # first CLEAN occasion (this specifically protects panel set 2, where a panel
+  # dateshift of 6 months was intended on location basis, while the INST FAG
+  # received a negative dateshift). Remaining READDIVER occasions will mostly
+  # have a lag of 6 months.
   mutate(
     first_date_diverinst = min(
-      date_start[str_detect(field_activity_group, "INSTWELLDIVER|INSTPIEZWELL")],
+      date_start[str_detect(field_activity_group, "INST.+DIVER|INSTPIEZWELL")],
+      ymd("21000101"),
+      na.rm = TRUE
+    ),
+    first_date_clean = min(
+      date_start[str_detect(field_activity_group, "SHALLCLEAN")],
       ymd("21000101"),
       na.rm = TRUE
     ),
@@ -405,7 +414,8 @@ scheme_moco_ps_spsubset_fag_stratum_sppost_spsamples_calendar <-
   filter(
     (
       str_detect(field_activity_group, "READDIVER|GWSURFLEVREAD") &
-        date_start >= first_date_diverinst + months(3)
+        date_start >= first_date_diverinst + months(3) &
+        (date_start >= first_date_clean | first_date_clean == ymd("21000101"))
     ) |
       !str_detect(field_activity_group, "READDIVER|GWSURFLEVREAD")
   ) %>%
@@ -436,6 +446,7 @@ scheme_moco_ps_spsubset_fag_stratum_sppost_spsamples_calendar <-
   } %>%
   select(!c(
     first_date_diverinst,
+    first_date_clean,
     memship_alignfastest,
     panel_enddate_addition,
     panel_dateshift,
