@@ -782,7 +782,18 @@ scheme_moco_ps_spsubset_panel_calendar <-
     ),
     panels = panel
   ) %>%
-  mutate(revisit = map(revisit, distinct)) %>% 
+  mutate(
+    revisit = map(revisit, distinct),
+    n_revisit = map_int(revisit, nrow)
+  ) %>% 
+  # check that we have a single revisit pattern per line
+  {
+    if (any(.$n_revisit != 1)) {
+      stop("Just one revisit pattern is expected per row.")
+    } else {
+      select(., -n_revisit)
+    }
+  } %>% 
   # join the target cycle duration of scheme x moco x ps (this normally matches
   # the cycle durations in module_scheme_props). scheme_ps_target_paneldesign
   # can still contain non-core schemes that can be dropped because they lack
