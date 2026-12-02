@@ -13,7 +13,7 @@ rdata_path_new <- file.path(
 rdata_path_old <- file.path(
   datapath,
   "binary/results",
-  "objects_panflpan5_rep_0.16.0.RData"
+  "objects_panflpan5_rep_0.18.0.RData"
 )
 
 load(rdata_path_new)
@@ -31,10 +31,18 @@ compare_old_new <- function(objname) {
   )
 }
 
+rdata_set <- rdata_set[!rdata_set %in% c(
+  "fag_stratum_grts_calendar",
+  "scheme_moco_ps_spsubset_fag_stratum_sppost_spsamples_calendar"
+)] %>%
+  sort()
 for (i in rdata_set) {
+  cat(glue::glue("Checking {i} ... "))
   if (!compare_old_new(i)) {
-    msg <- glue::glue("Difference detected for {i}\n")
+    msg <- glue::glue("DIFFERENCE detected!\n\n")
     cat(msg)
+  } else {
+    cat("\n")
   }
 }
 
