@@ -139,3 +139,23 @@ if (FALSE) {
       delete_dsn = TRUE
     )
 }
+
+# Application: compare nr of locs with nr of sps units per panel ------------
+
+surf_03.4_lentic_sts_cycle1 %>%
+  st_drop_geometry() %>%
+  # only looking at different GRTS addresses, neglecting the sampling units
+  distinct(panel_set, targetpanel, grts_address, sampling_years) %>%
+  # count per panel set & targetpanel
+  count(panel_set, targetpanel, sampling_years, name = "n_locations") %>%
+  # joining count of original variant at sampling unit level
+  inner_join(
+    surf_03.4_lentic_sts_cycle1 %>%
+      st_drop_geometry() %>%
+      count(panel_set, targetpanel, sampling_years, name = "n_sampling_units"),
+    join_by(panel_set, targetpanel, sampling_years),
+    relationship = "one-to-one",
+    unmatched = "error"
+  ) %>%
+  # calculate relative difference
+  mutate(proportion = n_locations / n_sampling_units)
