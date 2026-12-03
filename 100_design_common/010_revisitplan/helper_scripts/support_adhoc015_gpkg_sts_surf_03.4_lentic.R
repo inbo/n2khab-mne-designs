@@ -3,6 +3,8 @@
 # attributes & temporal attributes (first cycle only) and using the actual
 # sampling unit geometries. Optionally writing this to a Geopackage.
 #
+# CURRENTLY STILL EXCLUDES 2190_a
+#
 # The aim is to be able to visit spatial sampling units from a later panel in an
 # earlier year, to anticipate sampling unit replacements that happen later on.
 #
@@ -41,6 +43,8 @@ surf_03.4_lentic_sts_cycle1 <-
   ) %>%
   filter(
     # for now, exclude 2190_a since its sampling frame needs changes
+    # XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
+    # XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
     type != "2190_a",
     scheme == "SURF_03.4_lentic"
   ) %>%
