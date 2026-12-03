@@ -1073,6 +1073,12 @@ faseqs_fag_fa <-
   field_activity_sequences %>%
   semi_join(faseqs, join_by(activity_sequence)) %>%
   inner_join(
+    field_activity_groups,
+    join_by(field_activity_group),
+    relationship = "many-to-many",
+    unmatched = c("error", "drop")
+  ) %>%
+  inner_join(
     field_activities,
     join_by(field_activity),
     relationship = "many-to-one",
@@ -1084,6 +1090,12 @@ faseqs_fag_fa <-
 actseqs_actgroups_acts <-
   activity_sequences %>%
   semi_join(faseqs, join_by(activity_sequence)) %>%
+  inner_join(
+    activity_groups,
+    join_by(activity_group),
+    relationship = "many-to-many",
+    unmatched = c("error", "drop")
+  ) %>%
   inner_join(
     activities %>%
       select(activity, activity_name),
@@ -1105,7 +1117,7 @@ if (interactive()) fag_stratum_grts_calendar
 fag_fa_stratum_grts_calendar <-
   fag_stratum_grts_calendar %>%
   inner_join(
-    fag_fa,
+    field_activity_groups_all,
     join_by(field_activity_group),
     relationship = "many-to-many",
     unmatched = c("error", "drop")
@@ -1598,11 +1610,11 @@ fieldwork_shortterm_prioritization_by_stratum <-
     wait_obsolete_types = stratum %in% c("6410_ve", "6510_hus") &
       (
         # don't pursue locations (including LOCEVAL FAGs) that only belong to
-        # panel set 2, except for planned READDIVER, CLEAN & SHALLSAMP FAGs
+        # panel set 2, except for planned LEVREAD, CLEAN & SHALLSAMP FAGs
         # (i.e. applicable to already installed locations)
         (
           !str_detect(scheme_ps_targetpanels_served, ":PS1") &
-            !str_detect(field_activity_group, "^GW.*(LEVREADDIVER|SHALL)")
+            !str_detect(field_activity_group, "^GW.*(LEVREAD|SHALL)")
           ) |
           # for panel set 1, don't perform new installations in these types, but
           # other activities including LOCEVAL can still be planned

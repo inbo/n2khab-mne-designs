@@ -3,6 +3,8 @@
 # attributes & temporal attributes (first cycle only) and using the actual
 # sampling unit geometries. Optionally writing this to a Geopackage.
 #
+# CURRENTLY STILL EXCLUDES 2190_a
+#
 # The aim is to be able to visit spatial sampling units from a later panel in an
 # earlier year, to anticipate sampling unit replacements that happen later on.
 #
@@ -41,6 +43,8 @@ surf_03.4_lentic_sts_cycle1 <-
   ) %>%
   filter(
     # for now, exclude 2190_a since its sampling frame needs changes
+    # XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
+    # XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
     type != "2190_a",
     scheme == "SURF_03.4_lentic"
   ) %>%
@@ -135,3 +139,23 @@ if (FALSE) {
       delete_dsn = TRUE
     )
 }
+
+# Application: compare nr of locs with nr of sps units per panel ------------
+
+surf_03.4_lentic_sts_cycle1 %>%
+  st_drop_geometry() %>%
+  # only looking at different GRTS addresses, neglecting the sampling units
+  distinct(panel_set, targetpanel, grts_address, sampling_years) %>%
+  # count per panel set & targetpanel
+  count(panel_set, targetpanel, sampling_years, name = "n_locations") %>%
+  # joining count of original variant at sampling unit level
+  inner_join(
+    surf_03.4_lentic_sts_cycle1 %>%
+      st_drop_geometry() %>%
+      count(panel_set, targetpanel, sampling_years, name = "n_sampling_units"),
+    join_by(panel_set, targetpanel, sampling_years),
+    relationship = "one-to-one",
+    unmatched = "error"
+  ) %>%
+  # calculate relative difference
+  mutate(proportion = n_locations / n_sampling_units)
