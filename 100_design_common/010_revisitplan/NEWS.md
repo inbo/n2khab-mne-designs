@@ -11,6 +11,11 @@ Additions
 - Add helper script to write a geopackage of the spatial sampling units of a set
   of schemes with selected sampling unit attributes & temporal attributes (until
   2035).
+- Add helper script to count combinations of MHQ assessment year and LOCEVAL
+  planning in SURF_03.4_lentic.
+- Add helper script to write a geopackage of the spatial sampling units of
+  scheme SURF_3.4_lentic (currently excluding 2190_a), with several attributes
+  such as the sampling years in cycle 1 for each unit.
 
 Maintenance
 -----------
