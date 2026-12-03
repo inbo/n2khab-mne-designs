@@ -30,6 +30,7 @@ Changes to results
     dateshift of specific but not all panel visits. Importantly, these changes
     do not affect the panel design of target field activity groups, i.e. the
     spatiotemporal samples.
+- Set first month for soil schemes in PAS effectmonitoring modules as July 1st.
 
 Additions
 ---------
