@@ -1117,7 +1117,7 @@ if (interactive()) fag_stratum_grts_calendar
 fag_fa_stratum_grts_calendar <-
   fag_stratum_grts_calendar %>%
   inner_join(
-    fag_fa,
+    field_activity_groups_all,
     join_by(field_activity_group),
     relationship = "many-to-many",
     unmatched = c("error", "drop")
