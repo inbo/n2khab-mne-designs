@@ -5,9 +5,51 @@ tag `rep_xxxxxxxxxxx`
 Changes to results
 ------------------
 
+- Adjust the workflow to work with the refactored git2rdata file of activities
+  and the new git2rdata file of activity groups (see 'additions'). Using only the
+  recent versions of (all) activities and activity groups still yields objects
+  with obsolete activities and activity groups (i.e. not used in activity
+  sequences). For the field activities and field activity groups, this stage is
+  represented by the objects `field_activities_all` and
+  `field_activity_groups_all`, while the the objects `field_activities` and
+  `field_activity_groups` represent the currently accepted subset (i.e. used in
+  `activity_sequences`).
+- Regarding **groundwater schemes**:
+  - Define several new field activities and field activity groups for
+    terrestrial and aquatic types in groundwater schemes and update the
+    activity sequences accordingly. Some other field activity groups are dropped
+    from the activity sequences. The result better reflects reality and
+    intentions.
+  - Implement the updated activity sequences and field activity groups in the
+    workflow. This also involves adjusting panel design definitions to work with
+    the updated activity sequences.
+  - Update the panel design of several field activity groups, notably by
+    applying or updating dateshifts of panel visits. These changes are related
+    to the installation occasions being moved forward and also to avoiding the
+    breeding season for the installation occasions. The latter involves an extra
+    dateshift of specific but not all panel visits. Importantly, these changes
+    do not affect the panel design of target field activity groups, i.e. the
+    spatiotemporal samples.
+
 Additions
 ---------
 
+- Store the relation between activity groups and activities as a separate
+  git2rdata file that defines the activity groups.
+- Manage the git2rdata files that define activities and activity groups in an
+  incremental way, by adding newer versions as new lines without removing former
+  versions. Versions of activities and activity groups are defined by the
+  minimal REP version that supports them.
+  In the REP workflow, only the most recent version of each activity (group)
+  is withheld from these data. The result (most recent versions) still includes
+  (obsolete) activities and activity groups that are no longer used in activity
+  sequences; the latter implicitly define the currently accepted activity
+  groups (hence activities).
+  At this moment, no duplicated cases yet occur of different definitions of
+  activities and activity groups (i.e. their codes), but this is now supported
+  in these data files. Do note that mere improvements of activity descriptions
+  without an intended real change will still be applied in-place, not as new
+  versions of an activity.
 - Add helper script to write a geopackage of the spatial sampling units of a set
   of schemes with selected sampling unit attributes & temporal attributes (until
   2035).
@@ -40,6 +82,8 @@ Helper script supporting fieldwork organization
   package.
 - Make use of the `lentic_types_regex` REP object (this causes no changes to
   results).
+- Make adjustments in (joining) activity & activity group objects with regard
+  to related changes in the REP (above).
 
 
 
