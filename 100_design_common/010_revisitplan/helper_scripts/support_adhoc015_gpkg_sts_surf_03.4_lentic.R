@@ -69,6 +69,9 @@ surf_03.4_lentic_sts_cycle1 <-
   arrange(pick(everything())) %>%
   # below filter relies on sorting
   filter(
+    # first exclude an element of (overlapping) 2nd cycle
+    !(panel_set == 1 & targetpanel == "PANEL06" & year_sampling == 2030),
+    # main filter step
     (year_sampling %in% year_sampling[1:2] & panel_set == 1) |
       (year_sampling == year_sampling[1] & panel_set == 2),
     # prevent artifact of 2035 sneeking in
