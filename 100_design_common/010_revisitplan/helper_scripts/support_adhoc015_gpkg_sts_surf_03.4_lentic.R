@@ -145,6 +145,9 @@ if (FALSE) {
 
 # Application: compare nr of locs with nr of sps units per panel ------------
 
+# This is for the within-panel level! A similar approach at year level can
+# be found in support_adhoc016_spsunits_vs_locs_surf_03.4_lentic.R
+
 surf_03.4_lentic_sts_cycle1 %>%
   st_drop_geometry() %>%
   # only looking at different GRTS addresses, neglecting the sampling units
