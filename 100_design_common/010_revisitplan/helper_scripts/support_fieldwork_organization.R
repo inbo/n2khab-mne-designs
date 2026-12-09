@@ -127,7 +127,9 @@ scheme_moco_ps_stratum_targetpanel_spsamples %>%
 
 
 
-
+scheme_moco_ps_stratum_targetpanel_spsamples %>%
+  distinct(pick(c(
+    stratum, is_forest:grts_address, domain_part, in_mhq_samples)))
 
 
 
@@ -1105,39 +1107,62 @@ actseqs_actgroups_acts <-
   )
 
 
-if (interactive()) fag_stratum_grts_calendar
+if (interactive()) fag_strata_grts_calendar
 
-# fag_stratum_grts_calendar defines the needed visits of the spatial sampling
+# fag_strata_grts_calendar defines the needed visits of the spatial sampling
 # units and is organized at the FAG level. The rank is an indication of the
 # needed order of different FAGs at one location, in the same cycle. In some
 # cases repetitions do happen for certain FAGs in a scheme, not all FAGs, as
-# prescribed by the date interval.
+# prescribed by the date interval. Each row in the data frame stands for a single
+# FAG occasion in a spatial sampling unit, or in a set of spatial sampling units
+# that co-occur in the same location. The involved stratum or strata is defined
+# by the 'strata' column
 
 # Below code brings the FAG calendar at the resolution of each field activity.
-fag_fa_stratum_grts_calendar <-
-  fag_stratum_grts_calendar %>%
+fag_fa_strata_grts_calendar <-
+  fag_strata_grts_calendar %>%
   inner_join(
     field_activity_groups_all,
     join_by(field_activity_group),
     relationship = "many-to-many",
     unmatched = c("error", "drop")
-  ) %>%
-  select(-c(typelevel_certain:inaccessible))
+  )
 
 # Note that both calendar objects have a scheme_moco_ps column that makes clear
-# which combinations of scheme x module combo x panel set the FAG is serving.
-# This may be a SUBSET of the same information at the level of the spatial
-# sampling unit without considering FAG occasions, since not all field
+# which combinations of scheme x module combo x panel set x stratum the FAG is
+# serving. This may be a SUBSET of the same information at the level of the
+# spatial sampling unit without considering FAG occasions, since not all field
 # activities necessarily serve all schemes. The tibbles in the scheme_moco_ps
 # list column also make clear what was the (original) date interval for this FAG
 # in the related schemes. Only for auxiliary FAGs, i.e. where the timing doesn't
 # essentially impact the measurement of the target variable, this date interval
 # can be later than that of the planned FAG itself (stated by
 # 'is_current_occasion'). It means that a deduplication has taken place in order
-# to cater for multiple schemes by a single FAG occasion. A listed later
-# 'upcoming' date interval of an associated scheme is restricted to the period
-# during which the auxiliary FAG (in the scheduled time interval) is still
-# relevant to subsequent FAGs in that scheme.
+# to cater for multiple schemes, panel sets or strata by a single FAG occasion.
+# A listed later 'upcoming' date interval of an associated scheme is restricted
+# to the period during which the auxiliary FAG (in the scheduled time interval)
+# is still relevant to subsequent FAGs in that scheme.
+
+# We can generate a calendar at the sampling unit level by unnesting strata, as
+# below. We also keep the `strata` column separately as it allows to group the
+# FAG occasions that represent the same occasion for different strata, which we
+# call a matching occasion.
+
+fag_stratum_grts_calendar <-
+  fag_strata_grts_calendar %>%
+  # duplicating strata for unnesting stratum so that we still retain strata
+  mutate(strata_2 = strata) %>%
+  unnest_longer(strata_2) %>%
+  rename(stratum = strata_2) %>%
+  relocate(stratum, .after = strata) %>%
+  arrange(
+    stratum,
+    grts_address,
+    date_start,
+    rank,
+    date_end,
+    field_activity_group
+  )
 
 if (interactive()) cal_old_continuation
 
@@ -1225,14 +1250,6 @@ scheme_moco_fa_fieldvar <-
 main_year <- 2026
 fag_stratum_grts_calendar_shortterm_attribs <-
   fag_stratum_grts_calendar %>%
-  select(
-    scheme_moco_ps,
-    stratum,
-    grts_address,
-    starts_with("date"),
-    field_activity_group,
-    rank
-  ) %>%
   mutate(has_gw = map_lgl(
     scheme_moco_ps,
     \(df) any(str_detect(df$scheme[df$is_current_occasion], "^GW"))
@@ -1281,8 +1298,6 @@ fag_stratum_grts_calendar_shortterm_attribs <-
       force_tz(date_end, "Europe/Brussels")
     )
   ) %>%
-  # drop past activities
-  filter(year(date_start) >= main_year) %>%
   # generating some attributes of the FAG occasion with regard to associated
   # schemes
   mutate(
@@ -1296,16 +1311,17 @@ fag_stratum_grts_calendar_shortterm_attribs <-
     nr_schemes_later = map_int(scheme_moco_ps, function(df) {
       sum(!df$is_current_occasion)
     }),
-    scheme_moco_ps = map(scheme_moco_ps, function(df) {
+    scheme_moco_ps_earliest = map2(scheme_moco_ps, stratum, function(df, strt) {
       df %>%
-        filter(is_current_occasion) %>%
+        filter(stratum == strt) %>%
+        filter(date_start_upcoming == min(date_start_upcoming)) %>%
         select(scheme, module_combo_code, panel_set)
     })
   ) %>%
   # unnesting schemes for which the FAG was originally planned in the current
   # date interval (is_current_occasion is TRUE), in order to add their
   # targetpanel attribute etc
-  unnest(scheme_moco_ps) %>%
+  unnest(scheme_moco_ps_earliest) %>%
   # adding location attributes; using a left join since
   # fag_stratum_grts_calendar contains units adopted from old REP versions that
   # are not present in the sample objects (this can e.g. be checked using
@@ -1347,6 +1363,7 @@ fag_stratum_grts_calendar_shortterm_attribs <-
   # period.
   left_join(
     cal_old_continuation %>%
+      select(-strata) %>%
       unnest(scheme_moco_ps) %>%
       mutate(
         scheme_ps_oldtargetpanel = str_c(scheme, ":PS", panel_set, targetpanel)
@@ -1398,6 +1415,10 @@ fag_stratum_grts_calendar_shortterm_attribs <-
   ) %>%
   relocate(scheme_ps_oldtargetpanel, .before = date_start) %>%
   select(-module_combo_code) %>%
+  # drop irrelevant past FAGs, i.e. those from old targetpanels before main_year
+  filter(
+    year(date_start) >= main_year | !is.na(targetpanel)
+  ) %>%
   # flatten scheme x panel set x targetpanel to unique strings per stratum x
   # location x FAG occasion. Note that the scheme_ps_targetpanels_served
   # attribute is a shrinked version of scheme_ps_targetpanels at the level of
@@ -1446,12 +1467,9 @@ fag_stratum_grts_calendar_shortterm_attribs <-
   # string: these FAG occasions occur more than once across strata (and for some
   # FAGs also across time) and can be executed as a single FAG occasion.
   #
-  # matching occasions across strata
   mutate(
     matching_occasion = ifelse(
-      str_detect(stratum, lentic_types_regex) &
-        # not using n() because that still includes terrestrial types:
-        sum(str_detect(stratum, lentic_types_regex)) > 1,
+      map_int(strata, length) > 1,
       str_c(
         first(field_activity_group),
         first(grts_address_final),
@@ -1465,26 +1483,15 @@ fag_stratum_grts_calendar_shortterm_attribs <-
         sep = "_"
       ),
       NA_character_
-    ),
-    .by = c(grts_address, starts_with("date"), field_activity_group)
+    ) %>%
+      factor(),
+    .by = c(strata, grts_address, starts_with("date"), field_activity_group)
   ) %>%
-  # matching occasions across strata and date intervals
-  mutate(
-    matching_occasion = ifelse(
-      str_detect(stratum, lentic_types_regex) &
-        # not using n() because that still includes terrestrial types:
-        sum(str_detect(stratum, lentic_types_regex)) > 1 &
-        str_detect(field_activity_group, "INST|SPATPOSIT"),
-      str_c(first(field_activity_group), first(grts_address_final), sep = "_"),
-      matching_occasion
-    ),
-    .by = c(grts_address, field_activity_group)
-  ) %>%
-  mutate(matching_occasion = factor(matching_occasion)) %>%
   relocate(
     scheme_ps_targetpanels_served,
     schemes_served_all,
-    starts_with("nr_schemes")
+    starts_with("nr_schemes"),
+    .after = scheme_moco_ps
   ) %>%
   relocate(matching_occasion, .after = rank)
 
@@ -2058,6 +2065,7 @@ objects <- tibble(
     "fag_stratum_grts_calendar",
     "fag_fa_stratum_grts_calendar",
     "scheme_moco_fa_fieldvar",
+    "fag_stratum_grts_calendar",
     "fag_stratum_grts_calendar_shortterm_attribs",
     "fag_grts_calendar_shortterm_attribs",
     "fag_grts_calendar_shortterm_attribs_sf",
