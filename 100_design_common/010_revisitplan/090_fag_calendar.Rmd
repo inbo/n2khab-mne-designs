@@ -44,7 +44,7 @@ In this case, the shortest (i.e. most demanding) date interval is kept.
 ## Dropping low-frequency auxiliary FAGs if high-frequency occurs; calculate cycle ID
 
 ```{r}
-fag_stratum_grts_calendar_cycleid <-
+fag_stratum_grts_calendar_cycleid_pre <-
   scheme_moco_ps_spsubset_fag_stratum_sppost_spsamples_calendar %>%
   # adding year_first, panel_dateshift, fag_cycle & n_locvisits_per_fagcycle
   inner_join(
@@ -214,7 +214,7 @@ fag_stratum_grts_calendar_cycleid <-
 
 ```{r eval=FALSE, include=FALSE}
 # use below code to explore the respective FAG cycles:
-fag_stratum_grts_calendar_cycleid %>%
+fag_stratum_grts_calendar_cycleid_pre %>%
   summarize(
     date_start = min(date_start),
     .by = c(fag_cycle, cycle_id)
@@ -222,7 +222,7 @@ fag_stratum_grts_calendar_cycleid %>%
   arrange(desc(fag_cycle), cycle_id)
 # code to explore occurring FAG groups per simplified FAG, at
 # location basis:
-fag_stratum_grts_calendar_cycleid %>%
+fag_stratum_grts_calendar_cycleid_pre %>%
   distinct(
     stratum,
     grts_address,
@@ -258,8 +258,8 @@ loceval_fags <-
   filter(str_detect(field_activity_group, "LOCEVAL")) %>% 
   pull(field_activity_group) %>% 
   unique()
-fag_stratum_grts_calendar_cycleid_1bis <-
-  fag_stratum_grts_calendar_cycleid %>%
+fag_stratum_grts_calendar_cycleid_pre_2 <-
+  fag_stratum_grts_calendar_cycleid_pre %>%
   add_assessment_data() %>%
   filter(
     !(field_activity_group %in% loceval_fags) |
@@ -289,19 +289,19 @@ simplified_fag_ranks <-
   mutate(
     fag_simplified = factor(
       fag_simplified,
-      levels = levels(fag_stratum_grts_calendar_cycleid$fag_simplified)
+      levels = levels(fag_stratum_grts_calendar_cycleid_pre_2$fag_simplified)
     ),
     field_activity_group = factor(
       field_activity_group,
-      levels = levels(fag_stratum_grts_calendar_cycleid$field_activity_group)
+      levels = levels(fag_stratum_grts_calendar_cycleid_pre_2$field_activity_group)
     )
   )
 ```
 
-Checking that `fag_stratum_grts_calendar_cycleid_1bis` has no FAGs grouped into simplified FAGs that are missed by `simplified_fag_ranks`.
+Checking that `fag_stratum_grts_calendar_cycleid_pre_2` has no FAGs grouped into simplified FAGs that are missed by `simplified_fag_ranks`.
 
 ```{r}
-fag_stratum_grts_calendar_cycleid_1bis %>%
+fag_stratum_grts_calendar_cycleid_pre_2 %>%
   filter(
     fag_simplifiable,
     n() > 1,
@@ -323,8 +323,8 @@ The latter distinction is given by the `is_current_occasion` column in the `sche
 The (upcoming) start and end dates of the linked planned occasions (within the same FAG cycle ID) are also added in these tibbles for each of these involved schemes.
 
 ```{r}
-fag_stratum_grts_calendar_cycleid2 <-
-  fag_stratum_grts_calendar_cycleid_1bis %>%
+fag_stratum_grts_calendar_cycleid <-
+  fag_stratum_grts_calendar_cycleid_pre_2 %>%
   left_join(
     simplified_fag_ranks,
     join_by(fag_simplified, field_activity_group),
@@ -443,10 +443,10 @@ Checking that dropping `fag_simplifiable` and `fag_simplified` does not generate
 
 ```{r}
 stopifnot(
-  fag_stratum_grts_calendar_cycleid2 %>%
+  fag_stratum_grts_calendar_cycleid %>%
     select(-fag_simplifiable, -fag_simplified) %>%
     distinct() %>%
-    nrow() == nrow(fag_stratum_grts_calendar_cycleid2)
+    nrow() == nrow(fag_stratum_grts_calendar_cycleid)
 )
 ```
 
@@ -457,7 +457,7 @@ Note that we also drop subsequently orphaned ADHOC FAGs, once more, if they were
 
 ```{r}
 fag_strata_grts_calendar_result_pre <-
-  fag_stratum_grts_calendar_cycleid2 %>%
+  fag_stratum_grts_calendar_cycleid %>%
   select(-fag_simplifiable, -fag_simplified) %>%
   filter(
     !fag_is_auxiliary |
@@ -566,7 +566,7 @@ Checking that the strata in `scheme_moco_ps` are the same as those in `strata`.
 
 ```{r}
 stopifnot(
-  fag_strata_grts_calendar_result %>% 
+  fag_strata_grts_calendar_result_pre %>% 
     mutate(
       strata_2 = map(scheme_moco_ps, \(x) sort(unique(x$stratum))),
       test = map2_lgl(strata, strata_2, \(x, y) identical(x, y))
@@ -691,7 +691,7 @@ units_extra_0.13.1 <-
 # create helper object with first READDIVER|GWSURFLEVREAD occasion in new
 # calendar
 first_diverreads_new <-
-  fag_strata_grts_calendar_result %>%
+  fag_strata_grts_calendar_result_pre %>%
   filter(str_detect(field_activity_group, "READDIVER|GWSURFLEVREAD")) %>%
   unnest_longer(strata) %>% 
   rename(stratum = strata) %>% 
@@ -910,7 +910,7 @@ for (name in c(
   "cal_old_continuation",
   "fag_strata_grts_calendar_result",
   "fag_strata_grts_calendar",
-  "fag_stratum_grts_calendar$scheme_moco_ps[[1]]"
+  "fag_strata_grts_calendar$scheme_moco_ps[[1]]"
 )) {
   cat(name, "\n")
   glimpse(eval(str2lang(name)))

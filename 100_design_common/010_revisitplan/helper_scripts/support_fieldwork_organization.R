@@ -1110,13 +1110,13 @@ actseqs_actgroups_acts <-
 if (interactive()) fag_strata_grts_calendar
 
 # fag_strata_grts_calendar defines the needed visits of the spatial sampling
-# units and is organized at the FAG level. The rank is an indication of the
-# needed order of different FAGs at one location, in the same cycle. In some
-# cases repetitions do happen for certain FAGs in a scheme, not all FAGs, as
-# prescribed by the date interval. Each row in the data frame stands for a single
-# FAG occasion in a spatial sampling unit, or in a set of spatial sampling units
-# that co-occur in the same location. The involved stratum or strata is defined
-# by the 'strata' column
+# units, or groups thereof (defined by column strata) and is organized at the
+# FAG level. The rank is an indication of the needed order of different FAGs at
+# one location, in the same cycle. In some cases repetitions do happen for
+# certain FAGs in a scheme, not all FAGs, as prescribed by the date interval.
+# Each row in the data frame stands for a single FAG occasion in a spatial
+# sampling unit, or in a set of spatial sampling units that co-occur in the same
+# location. The involved stratum or strata is defined by the 'strata' column
 
 # Below code brings the FAG calendar at the resolution of each field activity.
 fag_fa_strata_grts_calendar <-
@@ -1151,7 +1151,10 @@ fag_fa_strata_grts_calendar <-
 fag_stratum_grts_calendar <-
   fag_strata_grts_calendar %>%
   # duplicating strata for unnesting stratum so that we still retain strata
-  mutate(strata_2 = strata) %>%
+  mutate(
+    strata_2 = strata,
+    strata = map_chr(strata, \(x) str_flatten(x, collapse = "|"))
+  ) %>%
   unnest_longer(strata_2) %>%
   rename(stratum = strata_2) %>%
   relocate(stratum, .after = strata) %>%
@@ -1245,14 +1248,30 @@ scheme_moco_fa_fieldvar <-
 # This section is primarily intended as support for fieldwork planning by the
 # compartment scheme responsible, who will use these R objects directly.
 
-# Derive the short-term FAG calendar at the stratum x location x FAG occasion, and
-# include some of the location attributes.
+# Derive the short-term FAG calendar at the level of stratum x grts_address x
+# FAG occasion, and include some of the sampling unit attributes.
 main_year <- 2026
 fag_stratum_grts_calendar_shortterm_attribs <-
   fag_stratum_grts_calendar %>%
   mutate(has_gw = map_lgl(
     scheme_moco_ps,
     \(df) any(str_detect(df$scheme[df$is_current_occasion], "^GW"))
+    # function(df, strt) {
+    #   # below base R code runs considerably faster than multiple dplyr::filter
+    #   # statements
+    #   df <- df[df$stratum == strt, ]
+    #   if (all(is.na(df$date_start_upcoming)) & any(str_detect(
+    #     df$scheme, "^GW"))) {
+    #     return(TRUE)
+    #   }
+    #   any(str_detect(
+    #     df$scheme[
+    #       is.na(df$date_start_upcoming) |
+    #       df$date_start_upcoming == min(df$date_start_upcoming, na.rm = TRUE)
+    #       ],
+    #     "^GW"
+    #   ))
+    # }
   )) %>%
   filter(
     # we want all FAG occasions till main_year + 1, except for LOCEVAL &
@@ -1268,7 +1287,7 @@ fag_stratum_grts_calendar_shortterm_attribs <-
         year(date_start) <= main_year &
           str_detect(field_activity_group, "LOCEVAL|SAMPLPOINT")
       ) |
-      # already allow the first GWINST, GW*LEVREAD* & SPATPOSIT* FAGs from later
+      # already allow the first GWINST, LEVREAD & SPATPOSIT FAGs from later
       # years to be executed:
       (
         has_gw &
@@ -1298,41 +1317,52 @@ fag_stratum_grts_calendar_shortterm_attribs <-
       force_tz(date_end, "Europe/Brussels")
     )
   ) %>%
-  # generating some attributes of the FAG occasion with regard to associated
-  # schemes
+  # generating some attributes of the FAG occasion at stratum level with regard
+  # to associated schemes
   mutate(
-    schemes_served_all = map_chr(scheme_moco_ps, function(df) {
-      str_flatten(df$scheme %>% unique() %>% sort(), collapse = "|")
+    schemes_served_all = map2_chr(scheme_moco_ps, stratum, function(df, strt) {
+      str_flatten(
+        sort(unique(df$scheme[df$stratum == strt])),
+        collapse = "|"
+      )
     }) %>%
       factor(),
-    nr_schemes_current = map_int(scheme_moco_ps, function(df) {
-      sum(df$is_current_occasion)
+    nr_schemes_current = map2_int(scheme_moco_ps, stratum, function(df, strt) {
+      df %>%
+        filter(stratum == strt) %>%
+        filter(date_start_upcoming == min(date_start_upcoming, na.rm = TRUE)) %>%
+        pull(scheme) %>%
+        n_distinct()
     }),
-    nr_schemes_later = map_int(scheme_moco_ps, function(df) {
-      sum(!df$is_current_occasion)
+    nr_schemes_later = map2_int(scheme_moco_ps, stratum, function(df, strt) {
+      df %>%
+        filter(stratum == strt) %>%
+        filter(date_start_upcoming > min(date_start_upcoming, na.rm = TRUE)) %>%
+        pull(scheme) %>%
+        n_distinct()
     }),
     scheme_moco_ps_earliest = map2(scheme_moco_ps, stratum, function(df, strt) {
       df %>%
         filter(stratum == strt) %>%
-        filter(date_start_upcoming == min(date_start_upcoming)) %>%
+        filter(date_start_upcoming == min(date_start_upcoming, na.rm = TRUE)) %>%
         select(scheme, module_combo_code, panel_set)
     })
   ) %>%
-  # unnesting schemes for which the FAG was originally planned in the current
-  # date interval (is_current_occasion is TRUE), in order to add their
-  # targetpanel attribute etc
+  # unnesting schemes for which the FAG was originally planned for the involved
+  # stratum in the earliest date interval, in order to add their targetpanel
+  # attribute etc
   unnest(scheme_moco_ps_earliest) %>%
-  # adding location attributes; using a left join since
+  # adding sampling unit attributes; using a left join since
   # fag_stratum_grts_calendar contains units adopted from old REP versions that
   # are not present in the sample objects (this can e.g. be checked using
   # count(., is.na(targetpanel)), count(., is.na(is_forest)) etc on the
-  # intermediate result). Please note that this also means that those locations
-  # (outside current sample) have missing values for several location
-  # attributes. Note that this also adds the targetpanel attribute of the
-  # current spatiotemporal sample to appended old FAG occasions that apply to
-  # sampling units still present in the current spatial sample. This will be
-  # reverted after joining the old targetpanel attribute (as
-  # scheme_ps_oldtargetpanel) from cal_old_continuation, further below.
+  # intermediate result). Please note that this also means that those units
+  # (outside current sample) have missing values for several attributes. Note
+  # that this also adds the targetpanel attribute of the current spatiotemporal
+  # sample to appended old FAG occasions that apply to sampling units still
+  # present in the current spatial sample. This will be reverted after joining
+  # the old targetpanel attribute (as scheme_ps_oldtargetpanel) from
+  # cal_old_continuation, further below.
   left_join(
     scheme_moco_ps_stratum_targetpanel_spsamples %>%
       select(-is_aquatic) %>%
@@ -1342,9 +1372,9 @@ fag_stratum_grts_calendar_shortterm_attribs <-
     relationship = "many-to-one",
     unmatched = "drop"
   ) %>%
-  # restoring several of the location attributes from the phab-corrected base
-  # sampling frame, since the extra units (outside current sample) don't have
-  # them in scheme_moco_ps_stratum_targetpanel_spsamples
+  # restoring several of the sampling unit attributes from the phab-corrected
+  # base sampling frame, since the extra units (outside current sample) don't
+  # have them in scheme_moco_ps_stratum_targetpanel_spsamples
   select(
     -last_type_assessment,
     -last_type_assessment_in_field,
@@ -1420,7 +1450,7 @@ fag_stratum_grts_calendar_shortterm_attribs <-
     year(date_start) >= main_year | !is.na(targetpanel)
   ) %>%
   # flatten scheme x panel set x targetpanel to unique strings per stratum x
-  # location x FAG occasion. Note that the scheme_ps_targetpanels_served
+  # grts_address x FAG occasion. Note that the scheme_ps_targetpanels_served
   # attribute is a shrinked version of scheme_ps_targetpanels at the level of
   # the whole sample (see sampling unit attributes in the beginning), since it
   # is specific to the FAG occasion and since we limited the activities to a
@@ -1533,7 +1563,7 @@ fag_grts_calendar_shortterm_attribs <-
       factor(),
     .by = !stratum_scheme_ps_targetpanels_served
   ) %>%
-  relocate(stratum_scheme_ps_targetpanels_served)
+  relocate(stratum_scheme_ps_targetpanels_served, .after = scheme_moco_ps)
 
 # A simple derived spatial object (as points; see earlier for the actual unit
 # geometries). Points are still repeated because of different date_interval &
@@ -1673,7 +1703,7 @@ fieldwork_shortterm_prioritization_shorter <-
       starts_with("wait")
     )
   ) %>%
-  relocate(stratum_scheme_ps_targetpanels_served)
+  relocate(stratum_scheme_ps_targetpanels_served, .after = scheme_moco_ps)
 
 
 # overview short-term fieldwork prioritization according to schemes & panels:
@@ -1700,7 +1730,7 @@ if (FALSE) {
   fieldwork_shortterm_targetpanels_prioritization_count %>%
     write_sheet(
       ss = gs_id,
-      sheet = "fieldw_shortterm_targetpanels_prioritization_count"
+      sheet = "targetpanels_priorit_count"
     )
 }
 
@@ -1728,7 +1758,7 @@ if (FALSE) {
     mutate(date_interval = as.character(date_interval)) %>%
     write_sheet(
       ss = gs_id,
-      sheet = "fieldwork_shortterm_dates_prioritization_count"
+      sheet = "dates_priorit_count"
     )
 }
 
@@ -1745,7 +1775,7 @@ if (FALSE) {
 # Classifying strata in groundwater schemes according to different allowed
 # maximum depths for the PIEZ/WELL installation
 
-fag_stratum_grts_calendar %>%
+fag_strata_grts_calendar %>%
   filter(str_detect(field_activity_group, "INST")) %>%
   unnest(scheme_moco_ps) %>%
   filter(
@@ -1791,6 +1821,7 @@ fag_stratum_grts_calendar %>%
 
 orthophoto_shortterm_terrtype_grts <-
   fieldwork_shortterm_prioritization_by_stratum %>%
+  select(-scheme_moco_ps) %>%
   filter(
     str_detect(field_activity_group, "LOCEVAL"),
     # only keep cell-based types (aquatic & 7220 will be more reliable or simply
@@ -1810,7 +1841,8 @@ orthophoto_shortterm_terrtype_grts <-
     -stratum,
     -rank,
     -scheme_ps_oldtargetpanels_served,
-    -matching_occasion
+    -matching_occasion,
+    -strata
   ) %>%
   arrange(
     priority,
@@ -1852,6 +1884,7 @@ orthophoto_shortterm_cell_centers <-
 
 orthophoto_shortterm_lentictype_grts <-
   fieldwork_shortterm_prioritization_by_stratum %>%
+  select(-scheme_moco_ps) %>%
   filter(str_detect(field_activity_group, "LOCEVAL")) %>%
   # the polygons that are no member of the watersurfaces data source are the
   # ones to be screened
@@ -1885,7 +1918,7 @@ orthophoto_shortterm_watersurfaces <-
     relationship = "one-to-many",
     unmatched = c("drop", "error")
   ) %>%
-  relocate(type, stratum, .after = polygon_id) %>%
+  relocate(strata, type, stratum, .after = polygon_id) %>%
   relocate(grts_address, grts_address_final, .after = sample_support_code) %>%
   relocate(geom, .after = last_col()) %>%
   arrange(
@@ -1900,14 +1933,14 @@ orthophoto_shortterm_watersurfaces <-
 
 ## Write Geopackage --------------------------------------------------------
 
-# write GeoPackage point layers of the first object (shortterm fieldwork by
-# stratum), filtered in several ways
+# write GeoPackage point layers of some objects, filtered in several ways
 if (FALSE) {
   gpkg_path <- file.path(datapath, "binary/results/fieldwork_shortterm.gpkg")
 
   # spatial helper object with all FAGs (points)
   fieldwork_shortterm_prioritization_points <-
     fieldwork_shortterm_prioritization_by_stratum %>%
+    select(-scheme_moco_ps) %>%
     add_point_coords_grts(
       grts_var = "grts_address_final",
       spatrast = grts_mh,
@@ -1919,6 +1952,7 @@ if (FALSE) {
   # spatial helper object with all FAGS in lentic types (watersurface polygons)
   fieldwork_shortterm_prioritization_watersurfaces <-
     fieldwork_shortterm_prioritization_by_stratum %>%
+    select(-scheme_moco_ps) %>%
     mutate(date_interval = as.character(date_interval)) %>%
     filter(sample_support_code == "watersurface") %>%
     inner_join(
@@ -1927,6 +1961,7 @@ if (FALSE) {
       relationship = "many-to-one",
       unmatched = c("error", "drop")
     ) %>%
+    st_as_sf(sf_column_name = "geom") %>%
     relocate(polygon_id, .after = grts_address_final) %>%
     select(-scheme_ps_oldtargetpanels_served) %>%
     arrange(pick(starts_with("wait"), -wait_any), date_end, priority)
@@ -1940,7 +1975,7 @@ if (FALSE) {
     )
   fieldwork_shortterm_prioritization_points %>%
     filter(str_detect(sample_support_code, "cell")) %>%
-    select(-matching_occasion) %>%
+    select(-matching_occasion, -strata) %>%
     write_sf(
       gpkg_path,
       layer = "fieldwork_shortterm_ALLFAGs_cellbasedtypes_CELLCENTERS",
@@ -1957,7 +1992,12 @@ if (FALSE) {
       str_detect(field_activity_group, "LOCEVAL"),
       str_detect(sample_support_code, "cell")
     ) %>%
-    select(-rank, -scheme_ps_oldtargetpanels_served, -matching_occasion) %>%
+    select(
+      -rank,
+      -scheme_ps_oldtargetpanels_served,
+      -matching_occasion,
+      -strata
+    ) %>%
     write_sf(
       gpkg_path,
       layer = "fieldwork_shortterm_LOCEVAL_cellbasedtypes_CELLCENTERS",
@@ -1970,7 +2010,13 @@ if (FALSE) {
           str_detect(field_activity_group, "LOCEVAL"),
           str_detect(sample_support_code, "cell")
         ) %>%
-        select(-rank, -scheme_ps_oldtargetpanels_served, -matching_occasion),
+        select(
+          -scheme_moco_ps,
+          -rank,
+          -scheme_ps_oldtargetpanels_served,
+          -matching_occasion,
+          -strata
+        ),
       join_by(grts_address_final),
       relationship = "one-to-many",
       unmatched = c("drop", "error")
@@ -1994,7 +2040,12 @@ if (FALSE) {
       str_detect(field_activity_group, "LOCEVAL"),
       !str_detect(sample_support_code, "cell|watersurface")
     ) %>%
-    select(-rank, -scheme_ps_oldtargetpanels_served, -matching_occasion) %>%
+    select(
+      -rank,
+      -scheme_ps_oldtargetpanels_served,
+      -matching_occasion,
+      -strata
+    ) %>%
     write_sf(
       gpkg_path,
       layer = "fieldwork_shortterm_LOCEVAL_othertypes_CELLCENTERS",
