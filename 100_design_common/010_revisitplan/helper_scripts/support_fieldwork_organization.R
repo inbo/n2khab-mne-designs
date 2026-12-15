@@ -1893,12 +1893,11 @@ orthophoto_shortterm_watersurfaces <-
 
 ## Write Geopackage --------------------------------------------------------
 
-# write GeoPackage point layers of the first object (shortterm fieldwork by
-# stratum), filtered in several ways
+# write GeoPackage point layers of some objects, filtered in several ways
 if (FALSE) {
   gpkg_path <- file.path(datapath, "binary/results/fieldwork_shortterm.gpkg")
 
-  # spatial helper object with all FAGs (points)
+  # spatial helper object with all FAG occasions (points)
   fieldwork_shortterm_prioritization_points <-
     fieldwork_shortterm_prioritization_by_stratum %>%
     add_point_coords_grts(
@@ -1909,7 +1908,8 @@ if (FALSE) {
     mutate(date_interval = as.character(date_interval)) %>%
     arrange(pick(starts_with("wait"), -wait_any), date_end, priority)
 
-  # spatial helper object with all FAGS in lentic types (watersurface polygons)
+  # spatial helper object with all FAG occasions in lentic types (watersurface
+  # polygons)
   fieldwork_shortterm_prioritization_watersurfaces <-
     fieldwork_shortterm_prioritization_by_stratum %>%
     mutate(date_interval = as.character(date_interval)) %>%
