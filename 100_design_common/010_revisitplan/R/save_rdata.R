@@ -83,8 +83,7 @@ rdata_set <- c(
   "scheme_moco_ps_spsubset_targetfag",
   "scheme_moco_ps_spsubset_fag_stratum_sppost_spsamples_calendar",
   "scheme_moco_ps_spsubset_targetfag_stratum_sppost_spsamples_calendar",
-  "fag_stratum_grts_calendar",
-  "fag_grts_calendar",
+  "fag_strata_grts_calendar",
   "cal_old_continuation",
   # exporting specific functions:
   "verify_n2khab_data",
