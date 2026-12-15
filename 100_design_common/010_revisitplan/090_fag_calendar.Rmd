@@ -516,6 +516,30 @@ fag_strata_grts_calendar_result_pre <-
       date_start
     )
   ) %>%
+  # in scheme_moco_ps, for FAGs with a READDIVER activity, set the dates of
+  # irrelevant occasions to missing, i.e. for the occasions that don't follow
+  # the pure panel intervals of the cases with isTRUE(is_current_occasion).
+  # Those irrelevant occasions should never be used as a drop-in when the
+  # intended FAG occasion gets retarded; they can be regarded as misleading.
+  # Their existence is explained by the combination of multiple strata or of
+  # scheme x moco x panel sets.
+  mutate(
+    scheme_moco_ps = map2(
+      field_activity_group,
+      scheme_moco_ps,
+      function(fag, smp) {
+        if (str_detect(fag, "READDIVER|GWSURFLEVREAD")) {
+          smp %>% 
+            mutate(across(
+              starts_with("date"),
+              \(x) if_else(is_current_occasion, x, NA_Date_)
+            ))
+        } else {
+          smp
+        }
+      }
+    )
+  ) %>% 
   {
     if (params$keep_adhoc_acts) {
       # once more filter out orphaned ADHOC activities
