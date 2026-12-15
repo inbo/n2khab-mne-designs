@@ -1693,7 +1693,7 @@ if (FALSE) {
   fieldwork_shortterm_targetpanels_prioritization_count %>%
     write_sheet(
       ss = gs_id,
-      sheet = "fieldw_shortterm_targetpanels_prioritization_count"
+      sheet = "targetpanels_priorit_count"
     )
 }
 
@@ -1721,7 +1721,7 @@ if (FALSE) {
     mutate(date_interval = as.character(date_interval)) %>%
     write_sheet(
       ss = gs_id,
-      sheet = "fieldwork_shortterm_dates_prioritization_count"
+      sheet = "dates_priorit_count"
     )
 }
 
