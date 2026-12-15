@@ -1920,6 +1920,7 @@ if (FALSE) {
       relationship = "many-to-one",
       unmatched = c("error", "drop")
     ) %>%
+    st_as_sf(sf_column_name = "geom") %>%
     relocate(polygon_id, .after = grts_address_final) %>%
     select(-scheme_ps_oldtargetpanels_served) %>%
     arrange(pick(starts_with("wait"), -wait_any), date_end, priority)
@@ -2008,7 +2009,7 @@ if (FALSE) {
   # restricted to the locations in the shortterm calendar
   legacy_watersamplepoints_spslocs_lentic %>%
     semi_join(
-      fieldwork_shortterm_prioritization_watersurfaces,
+      st_drop_geometry(fieldwork_shortterm_prioritization_watersurfaces),
       join_by(grts_address_final)
     ) %>%
     write_sf(
