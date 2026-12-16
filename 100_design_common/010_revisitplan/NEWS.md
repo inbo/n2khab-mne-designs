@@ -30,6 +30,18 @@ Changes to results
     dateshift of specific but not all panel visits. Importantly, these changes
     do not affect the panel design of target field activity groups, i.e. the
     spatiotemporal samples.
+- Implement the concept of **matching occasions** in the calendar of field activity
+  groups (FAGs) by nesting the `stratum` column into a `strata` column when
+  these strata effectively co-occur – currently this is allowed for lentic
+  types. The resulting object now has the name `fag_strata_grts_calendar`. A
+  matching occasion is a FAG occasion that is the same in multiple strata and
+  hence can be regarded as a single FAG occasion. The matching of FAG occasions
+  between applicable strata has also been maximized by applying the removal of
+  superfluous FAG occasions (per FAG cycle) within the applicable stratum
+  combination instead of stratum.
+- Keep all designed occasions of field activity groups (FAG occasions) in the
+  `scheme_moco_ps` list column (of tibbles) in the FAG calendar (instead of
+  dropping some).
 - Set first month for soil schemes in PAS effectmonitoring modules as July 1st.
 
 Additions
@@ -58,7 +70,13 @@ Additions
   planning in SURF_03.4_lentic.
 - Add helper script to write a geopackage of the spatial sampling units of
   scheme SURF_3.4_lentic (currently excluding 2190_a), with several attributes
-  such as the sampling years in cycle 1 for each unit.
+  such as the sampling years in cycle 1 for each unit. The script also includes
+  an application to compare the number of sampling units with the number of
+  locations, in each panel and panel set.
+- Add helper script to generate the spatial sampling units of scheme
+  SURF_3.4_lentic (currently excluding 2190_a), with several attributes
+  such as the sampling years in cycle 1 for each unit. The script also generates
+  the number of sampling units and the number of locations per year.
 
 Maintenance
 -----------
@@ -77,6 +95,28 @@ Helper script supporting fieldwork organization
     because this FAG does not represent a one-time installation FAG and because
     more than only the first occasion may be present for a
     sampling unit in the short-term fieldwork calendar.
+  - Implement the built-in REP approach for matching occasions, which are now
+    easily found in the FAG calendar (REP) using the `strata` column. Matching
+    occasions across time no longer exist since in the FAG calendar their dates
+    were moved to the earliest common date within the same cycle ID, across
+    applicable strata (currently: lentic strata).
+  - Contrary to the FAG calendar (REP), which was brought to the level of
+    stratum combinations (column `strata`), the short-term calendar still 
+    considers the `stratum` level so that sampling-unit level attributes can be
+    kept.
+  - Include the `scheme_moco_ps` list column (of tibbles) as well as a
+    flattened variant of the `strata` column of the FAG calendar. Although 
+    redundant now, the already existing column `matching_occasion` has been
+    kept. Within matching occasions, the `scheme_moco_ps` and `strata` columns
+    are repeated across rows.
+  - Keep FAG occasions from past years, except for FAGs from the old calendars
+    (older REP versions), which are still dropped. Since the tibbles in the
+    `scheme_moco_ps` column now contain all originally designed FAG occasions,
+    later FAG occasions that were dropped from the calendar but still contained
+    in these tibbles can serve as a drop-in for retained FAG occasions that did
+    not happen or succeed for some reason. As this can also be considered
+    retro-actively, it makes sense to not drop old occasions from the short-term
+    calendar.
 - Remove documentation (comments) about how to use
   `legacy_watersamplepoints_spslocs_lentic` with regard to fieldwork as it is
   documented by the {[mnedesigndata](https://inbo.github.io/mnedesigndata)}
@@ -84,7 +124,10 @@ Helper script supporting fieldwork organization
 - Make use of the `lentic_types_regex` REP object (this causes no changes to
   results).
 - Make adjustments in (joining) activity & activity group objects with regard
-  to related changes in the REP (above).
+  to related changes in the REP.
+- Restore (fix) the spatial property of watersurface layers in the GeoPackage for
+  short-term fieldwork (before, the geometry column was present but the written
+  objects were aspatial data frames).
 
 
 
