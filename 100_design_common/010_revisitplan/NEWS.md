@@ -2,6 +2,12 @@
 
 tag `rep_xxxxxxxxxxx`
 
+This version introduces several new field activity groups (FAGs) for groundwater
+schemes, and the panel designs of several auxiliary FAGs are updated. The
+concept of a matching FAG occasion is introduced and it is currenly used for
+lentic types. Spatial samples and spatiotemporal samples are unaffected in this
+REP version.
+
 Changes to results
 ------------------
 
