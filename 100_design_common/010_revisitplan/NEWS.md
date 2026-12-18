@@ -138,6 +138,9 @@ Helper script supporting fieldwork organization
     not happen or succeed for some reason. As this can also be considered
     retro-actively, it makes sense to not drop old occasions from the short-term
     calendar.
+  - Activate lentic types in the groundwater schemes (i.e. allow them in any
+    scheme), except for type 2190_a. Consequently the `wait_watersurface` column
+    has been replaced by a `wait_2190_a` column.
 - Remove documentation (comments) about how to use
   `legacy_watersamplepoints_spslocs_lentic` with regard to fieldwork as it is
   documented by the {[mnedesigndata](https://inbo.github.io/mnedesigndata)}
