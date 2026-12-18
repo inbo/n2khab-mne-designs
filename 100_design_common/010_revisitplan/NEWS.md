@@ -18,7 +18,8 @@ Changes to results
   with obsolete activities and activity groups (i.e. not used in activity
   sequences). For the field activities and field activity groups, this stage is
   represented by the objects `field_activities_all` and
-  `field_activity_groups_all`, while the the objects `field_activities` and
+  `field_activity_groups_all` (derived from `activities` and the new object
+  `activity_groups`), while the the objects `field_activities` and
   `field_activity_groups` represent the currently accepted subset (i.e. used in
   `activity_sequences`).
 - Regarding **groundwater schemes**:
