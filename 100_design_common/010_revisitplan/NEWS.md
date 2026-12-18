@@ -1,6 +1,6 @@
-# REP (development version)
+# REP 0.19.0 (2026-12-18)
 
-tag `rep_xxxxxxxxxxx`
+tag `rep_0.19.0`
 
 This version introduces several new field activity groups (FAGs) for groundwater
 schemes, and the panel designs of several auxiliary FAGs are updated. The
