@@ -1644,7 +1644,7 @@ fieldwork_shortterm_prioritization_by_stratum <-
       priority_mhq,
       na.rm = TRUE
     ),
-    wait_watersurface = str_detect(stratum, "^2190_a"),
+    wait_2190_a = str_detect(stratum, "^2190_a"),
     wait_3260 = stratum == "3260",
     wait_7220 = str_detect(stratum, "^7220"),
     wait_floating = stratum == "7140_mrd",
@@ -1665,11 +1665,11 @@ fieldwork_shortterm_prioritization_by_stratum <-
     wait_any = if_any(starts_with("wait"))
   ) %>%
   select(-matches("priority_.+")) %>%
-  relocate(wait_any, .before = wait_watersurface) %>%
+  relocate(wait_any, .before = wait_2190_a) %>%
   arrange(
     date_end,
     priority,
-    wait_watersurface,
+    wait_2190_a,
     wait_3260,
     wait_7220,
     wait_floating,
@@ -1695,7 +1695,7 @@ fieldwork_shortterm_prioritization_shorter <-
       ) %>%
       factor(),
     priority = min(priority),
-    wait_watersurface = all(wait_watersurface),
+    wait_2190_a = all(wait_2190_a),
     wait_3260 = all(wait_3260),
     wait_7220 = all(wait_7220),
     wait_floating = all(wait_floating),
