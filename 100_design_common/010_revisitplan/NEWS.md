@@ -56,13 +56,16 @@ Changes to results
   these strata effectively co-occur – currently this is allowed for lentic
   types. The resulting object now has the name `fag_strata_grts_calendar`. A
   matching occasion is a FAG occasion that is the same in multiple strata and
-  hence can be regarded as a single FAG occasion. The matching of FAG occasions
+  hence can be regarded as a single FAG occasion, even though data collection
+  may be still be stratum-specific. The matching of FAG occasions
   between applicable strata has also been maximized by applying the removal of
   superfluous FAG occasions (per FAG cycle) within the applicable stratum
   combination instead of stratum.
 - Keep all designed occasions of field activity groups (FAG occasions) in the
   `scheme_moco_ps` list column (of tibbles) in the FAG calendar (instead of
-  dropping some).
+  dropping some). Later FAG occasions that were dropped from the calendar but
+  still contained in these tibbles can serve as a drop-in for scheduled FAG
+  occasions that did not happen or succeed for some reason.
 - Set first month for soil schemes in PAS effectmonitoring modules as July 1st.
 
 Additions
@@ -81,26 +84,23 @@ Additions
   groups (hence activities).
   At this moment, no duplicated cases yet occur of different definitions of
   activities and activity groups (i.e. their codes), but this is now supported
-  in these data files. Do note that mere improvements of activity descriptions
-  without an intended real change will still be applied in-place, not as new
-  versions of an activity.
-- Add helper script to write a geopackage of the spatial sampling units of a set
+  in these data files through the REP version. Do note that mere improvements of
+  activity descriptions without an intended real change will still be applied
+  in-place, not as new versions of an activity.
+- Add helper script 013 to write a geopackage of the spatial sampling units of a set
   of schemes with selected sampling unit attributes & temporal attributes (until
   2035).
-- Add helper script to count combinations of MHQ assessment year and LOCEVAL
+- Add helper script 014 to count combinations of MHQ assessment year and LOCEVAL
   planning in SURF_03.4_lentic.
-- Add helper script to write a geopackage of the spatial sampling units of
+- Add helper script 015 to write a geopackage of the spatial sampling units of
   scheme SURF_3.4_lentic (currently excluding 2190_a), with several attributes
   such as the sampling years in cycle 1 for each unit. The script also includes
   an application to compare the number of sampling units with the number of
   locations, in each panel and panel set.
-- Add helper script to generate the spatial sampling units of scheme
-  SURF_3.4_lentic (currently excluding 2190_a), with several attributes
-  such as the sampling years in cycle 1 for each unit. The script also generates
-  the number of sampling units and the number of locations per year.
-
-Maintenance
------------
+- Add helper script 016 to generate the yearly spatial sampling units of scheme
+  SURF_3.4_lentic in the first cycle (currently excluding 2190_a), hereby
+  neglecting panel sets and panels. The script also generates the number of
+  sampling units and the number of locations per year.
 
 Helper script supporting fieldwork organization
 -----------------------------------------------
@@ -131,11 +131,11 @@ Helper script supporting fieldwork organization
     kept. Within matching occasions, the `scheme_moco_ps` and `strata` columns
     are repeated across rows.
   - Keep FAG occasions from past years, except for FAGs from the old calendars
-    (older REP versions), which are still dropped. Since the tibbles in the
-    `scheme_moco_ps` column now contain all originally designed FAG occasions,
-    later FAG occasions that were dropped from the calendar but still contained
-    in these tibbles can serve as a drop-in for retained FAG occasions that did
-    not happen or succeed for some reason. As this can also be considered
+    (older REP versions), where past years are still dropped. Since the tibbles
+    in the `scheme_moco_ps` column now contain all originally designed FAG
+    occasions, later FAG occasions that were dropped from the calendar but still
+    contained in these tibbles can serve as a drop-in for scheduled FAG occasions
+    that did not happen or succeed for some reason. As this can also be considered
     retro-actively, it makes sense to not drop old occasions from the short-term
     calendar.
   - Activate lentic types in the groundwater schemes (i.e. allow them in any
@@ -152,7 +152,6 @@ Helper script supporting fieldwork organization
 - Restore (fix) the spatial property of watersurface layers in the GeoPackage for
   short-term fieldwork (before, the geometry column was present but the written
   objects were aspatial data frames).
-
 
 
 # REP 0.18.0 (2026-08-13)
