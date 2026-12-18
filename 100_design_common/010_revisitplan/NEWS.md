@@ -15,11 +15,32 @@ Changes to results
   `field_activity_groups` represent the currently accepted subset (i.e. used in
   `activity_sequences`).
 - Regarding **groundwater schemes**:
-  - Define several new field activities and field activity groups for
+  - Define several new field activities and field activity groups (FAGs) for
     terrestrial and aquatic types in groundwater schemes and update the
     activity sequences accordingly. Some other field activity groups are dropped
     from the activity sequences. The result better reflects reality and
     intentions.
+    The following table lists the _new_ FAGs in the rightmost column and shows
+    their relation with REP 0.18.0:
+
+    |rep_0.18.0_activity_sequences               |rep_0.18.0_fags        |rep_0.19.0_activity_sequences        |rep_0.19.0_fags         |
+    |:-------------------------------------------|:----------------------|:------------------------------------|:-----------------------|
+    |-                                           |-                      |gw_lev_piezwell, gw_samp_gw_read     |SPATPOSITGROUNDLEVEL    |
+    |-                                           |-                      |(many)                               |ADHOCPROTECTION         |
+    |gwsurf_lev_piezwell, gw_samp_gwsurf_readman |GWINSTPIEZWELL         |gwsurf_lev_piez, gw_samp_gwsurf_read |GWINSTPIEZDIVER         |
+    |gwsurf_lev_piezwell, gw_samp_gwsurf_readman |SURFINSTGAUGE          |-                                    |-                       |
+    |gwsurf_lev_piezwell                         |GWSURFLEVREADDIVERMAN  |gwsurf_lev_piez                      |GWSURFLEVREAD           |
+    |gw_samp_gw_readman                          |GWSHALLCLEAN           |gw_samp_gw_read                      |GWSHALLCLEANLEVREAD     |
+    |gw_samp_gw_readman, gw_samp_gwsurf_readman  |GWSHALLSAMPREADMAN     |gw_samp_gw_read                      |GWSHALLSAMP             |
+    |gw_samp_gwsurf_readman                      |GWSHALLCLEAN           |gw_samp_gwsurf_read                  |GWSURFSHALLCLEANLEVREAD |
+    |gw_samp_gwsurf_readman                      |GWSURFSHALLSAMPREADMAN |gw_samp_gwsurf_read                  |GWSHALLSAMP             |
+
+    Note that the selected FAG occasions, from earlier REP versions, that have been
+    appended to the current FAG calendar, still contain FAGs that are
+    obsolete in the current design. Above table shows how they can now be
+    _interpreted_ and their definitions are still present in
+    `field_activity_groups_all`.
+
   - Implement the updated activity sequences and field activity groups in the
     workflow. This also involves adjusting panel design definitions to work with
     the updated activity sequences.
