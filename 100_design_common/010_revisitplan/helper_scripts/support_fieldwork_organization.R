@@ -1115,7 +1115,7 @@ if (interactive()) fag_strata_grts_calendar
 # Each row in the data frame stands for a single FAG occasion in a spatial
 # sampling unit, or in a set of spatial sampling units if multiple strata
 # co-occur in the same location. The involved stratum or strata is defined by
-# the 'strata' column
+# the 'strata' column.
 
 # Below code brings the FAG calendar at the resolution of each field activity.
 fag_fa_strata_grts_calendar <-
@@ -1135,12 +1135,14 @@ fag_fa_strata_grts_calendar <-
 # list column also make clear what was the (original) date interval for this FAG
 # in the related schemes. Only for auxiliary FAGs, i.e. where the timing doesn't
 # essentially impact the measurement of the target variable, this date interval
-# can be later than that of the planned FAG itself (stated by
-# 'is_current_occasion'). It means that a deduplication has taken place in order
-# to cater for multiple schemes, panel sets or strata by a single FAG occasion.
-# A listed later 'upcoming' date interval of an associated scheme is restricted
-# to the period during which the auxiliary FAG (in the scheduled time interval)
-# is still relevant to subsequent FAGs in that scheme.
+# can be later than that of the scheduled FAG occasion in the main table (stated
+# by 'is_current_occasion'). It means that a deduplication has taken place in
+# order to cater for multiple schemes, module combos, panel sets or strata by a
+# single FAG occasion. In those cases, the later 'upcoming' date interval for an
+# associated scheme is still restricted to the period during which the auxiliary
+# FAG occasion (in the scheduled time interval) is still relevant to subsequent
+# FAG occasions in that scheme. Such later FAG occasions can serve as a drop-in
+# for scheduled FAG occasions that did not happen or succeed for some reason.
 
 # We can generate a calendar at the sampling unit level by unnesting strata, as
 # below. We also keep the `strata` column separately as it allows to group the
