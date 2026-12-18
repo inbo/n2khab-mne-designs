@@ -1,3 +1,167 @@
+# REP 0.19.0 (2026-12-18)
+
+tag `rep_0.19.0`
+
+This version introduces several new field activity groups (FAGs) for groundwater
+schemes, and the panel designs of several auxiliary FAGs are updated. The
+concept of a matching FAG occasion is introduced and it is currenly used for
+lentic types. Spatial samples are unaffected in this REP version. Spatiotemporal
+samples have changed in GW_05.x (extra date intervals) and in SOIL_03.2 (early
+date intervals dropped).
+
+Changes to results
+------------------
+
+- Adjust the workflow to work with the refactored git2rdata file of activities
+  and the new git2rdata file of activity groups (see 'additions'). Using only the
+  recent versions of (all) activities and activity groups still yields objects
+  with obsolete activities and activity groups (i.e. not used in activity
+  sequences). For the field activities and field activity groups, this stage is
+  represented by the objects `field_activities_all` and
+  `field_activity_groups_all` (derived from `activities` and the new object
+  `activity_groups`), while the the objects `field_activities` and
+  `field_activity_groups` represent the currently accepted subset (i.e. used in
+  `activity_sequences`).
+- Regarding **groundwater schemes**:
+  - Define several new field activities and field activity groups (FAGs) for
+    terrestrial and aquatic types in groundwater schemes and update the
+    activity sequences accordingly. Some other field activity groups are dropped
+    from the activity sequences. The result better reflects reality and
+    intentions.
+    The following table lists the _new_ FAGs in the rightmost column and shows
+    their relation with REP 0.18.0:
+
+    |rep_0.18.0_activity_sequences               |rep_0.18.0_fags        |rep_0.19.0_activity_sequences        |rep_0.19.0_fags         |
+    |:-------------------------------------------|:----------------------|:------------------------------------|:-----------------------|
+    |-                                           |-                      |gw_lev_piezwell, gw_samp_gw_read     |SPATPOSITGROUNDLEVEL    |
+    |-                                           |-                      |(many)                               |ADHOCPROTECTION         |
+    |gwsurf_lev_piezwell, gw_samp_gwsurf_readman |GWINSTPIEZWELL         |gwsurf_lev_piez, gw_samp_gwsurf_read |GWINSTPIEZDIVER         |
+    |gwsurf_lev_piezwell, gw_samp_gwsurf_readman |SURFINSTGAUGE          |-                                    |-                       |
+    |gwsurf_lev_piezwell                         |GWSURFLEVREADDIVERMAN  |gwsurf_lev_piez                      |GWSURFLEVREAD           |
+    |gw_samp_gw_readman                          |GWSHALLCLEAN           |gw_samp_gw_read                      |GWSHALLCLEANLEVREAD     |
+    |gw_samp_gw_readman, gw_samp_gwsurf_readman  |GWSHALLSAMPREADMAN     |gw_samp_gw_read                      |GWSHALLSAMP             |
+    |gw_samp_gwsurf_readman                      |GWSHALLCLEAN           |gw_samp_gwsurf_read                  |GWSURFSHALLCLEANLEVREAD |
+    |gw_samp_gwsurf_readman                      |GWSURFSHALLSAMPREADMAN |gw_samp_gwsurf_read                  |GWSHALLSAMP             |
+
+    Note that the selected FAG occasions, from earlier REP versions, that have been
+    appended to the current FAG calendar, still contain FAGs that are
+    obsolete in the current design. Above table shows how they can now be
+    _interpreted_ and their definitions are still present in
+    `field_activity_groups_all`.
+
+  - Implement the updated activity sequences and field activity groups in the
+    workflow. This also involves adjusting panel design definitions to work with
+    the updated activity sequences.
+  - Update the panel design of several field activity groups, notably by
+    applying or updating dateshifts of panel visits. These changes are related
+    to the installation occasions being moved forward and also to avoiding the
+    breeding season for the installation occasions. The latter involves an extra
+    dateshift of specific but not all panel visits. Importantly, these changes
+    do not affect the panel design of target field activity groups, i.e. the
+    spatiotemporal samples.
+- Implement the concept of **matching occasions** in the calendar of field activity
+  groups (FAGs) by nesting the `stratum` column into a `strata` column when
+  these strata effectively co-occur – currently this is allowed for lentic
+  types. The resulting object now has the name `fag_strata_grts_calendar`. A
+  matching occasion is a FAG occasion that is the same in multiple strata and
+  hence can be regarded as a single FAG occasion, even though data collection
+  may be still be stratum-specific. The matching of FAG occasions
+  between applicable strata has also been maximized by applying the removal of
+  superfluous FAG occasions (per FAG cycle) within the applicable stratum
+  combination instead of stratum.
+- Keep all designed occasions of field activity groups (FAG occasions) in the
+  `scheme_moco_ps` list column (of tibbles) in the FAG calendar (instead of
+  dropping some). Later FAG occasions that were dropped from the calendar but
+  still contained in these tibbles can serve as a drop-in for scheduled FAG
+  occasions that did not happen or succeed for some reason.
+- Set first month for soil schemes in PAS effectmonitoring modules as July 1st.
+
+Additions
+---------
+
+- Store the relation between activity groups and activities as a separate
+  git2rdata file that defines the activity groups.
+- Manage the git2rdata files that define activities and activity groups in an
+  incremental way, by adding newer versions as new lines without removing former
+  versions. Versions of activities and activity groups are defined by the
+  minimal REP version that supports them.
+  In the REP workflow, only the most recent version of each activity (group)
+  is withheld from these data. The result (most recent versions) still includes
+  (obsolete) activities and activity groups that are no longer used in activity
+  sequences; the latter implicitly define the currently accepted activity
+  groups (hence activities).
+  At this moment, no duplicated cases yet occur of different definitions of
+  activities and activity groups (i.e. their codes), but this is now supported
+  in these data files through the REP version. Do note that mere improvements of
+  activity descriptions without an intended real change will still be applied
+  in-place, not as new versions of an activity.
+- Add helper script 013 to write a geopackage of the spatial sampling units of a set
+  of schemes with selected sampling unit attributes & temporal attributes (until
+  2035).
+- Add helper script 014 to count combinations of MHQ assessment year and LOCEVAL
+  planning in SURF_03.4_lentic.
+- Add helper script 015 to write a geopackage of the spatial sampling units of
+  scheme SURF_3.4_lentic (currently excluding 2190_a), with several attributes
+  such as the sampling years in cycle 1 for each unit. The script also includes
+  an application to compare the number of sampling units with the number of
+  locations, in each panel and panel set.
+- Add helper script 016 to generate the yearly spatial sampling units of scheme
+  SURF_3.4_lentic in the first cycle (currently excluding 2190_a), hereby
+  neglecting panel sets and panels. The script also generates the number of
+  sampling units and the number of locations per year.
+
+Helper script supporting fieldwork organization
+-----------------------------------------------
+
+- In the short-term fieldwork calendar objects:
+  - While maintaining the value of `main_year`, extend the period of interest by
+    one year (allow FAG occasions until `main_year + 1`), except for LOCEVAL &
+    SAMPLPOINT FAGs since LOCEVAL & SAMPLPOINT FAGs in `main_year` are the ones
+    that prepare environmental fieldwork in `main_year + 1`. This way,
+    preparations for environmental work in `main_year + 1` can be more easily
+    undertaken when nearing the end of `main_year`.
+  - Matching occasions across time for FAG GWSURFLEVREADDIVERMAN are dropped,
+    because this FAG does not represent a one-time installation FAG and because
+    more than only the first occasion may be present for a
+    sampling unit in the short-term fieldwork calendar.
+  - Implement the built-in REP approach for matching occasions, which are now
+    easily found in the FAG calendar (REP) using the `strata` column. Matching
+    occasions across time no longer exist since in the FAG calendar their dates
+    were moved to the earliest common date within the same cycle ID, across
+    applicable strata (currently: lentic strata).
+  - Contrary to the FAG calendar (REP), which was brought to the level of
+    stratum combinations (column `strata`), the short-term calendar still 
+    considers the `stratum` level so that sampling-unit level attributes can be
+    kept.
+  - Include the `scheme_moco_ps` list column (of tibbles) as well as a
+    flattened variant of the `strata` column of the FAG calendar. Although 
+    redundant now, the already existing column `matching_occasion` has been
+    kept. Within matching occasions, the `scheme_moco_ps` and `strata` columns
+    are repeated across rows.
+  - Keep FAG occasions from past years, except for FAGs from the old calendars
+    (older REP versions), where past years are still dropped. Since the tibbles
+    in the `scheme_moco_ps` column now contain all originally designed FAG
+    occasions, later FAG occasions that were dropped from the calendar but still
+    contained in these tibbles can serve as a drop-in for scheduled FAG occasions
+    that did not happen or succeed for some reason. As this can also be considered
+    retro-actively, it makes sense to not drop old occasions from the short-term
+    calendar.
+  - Activate lentic types in the groundwater schemes (i.e. allow them in any
+    scheme), except for type 2190_a. Consequently the `wait_watersurface` column
+    has been replaced by a `wait_2190_a` column.
+- Remove documentation (comments) about how to use
+  `legacy_watersamplepoints_spslocs_lentic` with regard to fieldwork as it is
+  documented by the {[mnedesigndata](https://inbo.github.io/mnedesigndata)}
+  package.
+- Make use of the `lentic_types_regex` REP object (this causes no changes to
+  results).
+- Make adjustments in (joining) activity & activity group objects with regard
+  to related changes in the REP.
+- Restore (fix) the spatial property of watersurface layers in the GeoPackage for
+  short-term fieldwork (before, the geometry column was present but the written
+  objects were aspatial data frames).
+
+
 # REP 0.18.0 (2026-08-13)
 
 tag `rep_0.18.0`

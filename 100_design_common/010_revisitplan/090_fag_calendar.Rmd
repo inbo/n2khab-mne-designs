@@ -7,7 +7,7 @@ However this does not mean that executing each row at the designated time and lo
 - schemes x module combos can have overlapping FAGs in space and time. It is best to remove these overlaps within limits and as long as this does not lead to data loss;
 - ADHOC FAGs (if they were kept in this workflow), while theoretically given a pure panel design, will only be carried out during other scheduled (non-biotic) FAGs and only with a low probability.
 
-In this section we will generate a sensible field activity calendar in terms of FAGs, location (GRTS address) x stratum and date interval.
+In this section we will generate a sensible field activity calendar in terms of FAGs, spatial sampling unit (GRTS address x stratum) -- or groups thereof -- and date interval.
 We still keep the scheme x moco x panel set information as nested tibbles (with unique rows) in the resulting tibbles of the FAG occasions, and we merge these nested tibbles as overlapping FAGs (rows) are merged (but not dropped).
 
 To determine a FAG overlap, not only identical FAGs are considered but also FAGs that overlap in the activities or activity specifics that they represent.
@@ -38,13 +38,16 @@ If needed, the first `n_locvisits_per_fagcycle` with different start dates are k
 - If still 'more auxiliary FAG occasions occur than needed', then this is because overlapping FAGs at a location occur in the same cycle with the same start date but with a different end date.
 In this case, the shortest (i.e. most demanding) date interval is kept.
 
+For strata that can truly co-occur, we consider FAG occasions with the same FAG, date interval and GRTS address across such strata as 'matching occasions', i.e. they represent the same FAG occasion in practice.
+To this end 'stratum combinations' are considered that define this level, and it is the level within which the above temporal simplification takes place for auxiliary FAGs.
+For most strata however, the stratum combination is the stratum itself.
 
 **Missing functionality**: create an object that links the calendar with the result, so that the designed calendar of auxiliary FAGs can still be linked to the eventual field work. This may also be the logical place to store population sizes (and potential other sample attributes) needed to derive the sampling weights in inference, in a module combo x scheme (x panel set) x spatial poststratum x temporal poststratum.
 
 ## Dropping low-frequency auxiliary FAGs if high-frequency occurs; calculate cycle ID
 
 ```{r}
-fag_stratum_grts_calendar_cycleid <-
+fag_stratum_grts_calendar_cycleid_pre <-
   scheme_moco_ps_spsubset_fag_stratum_sppost_spsamples_calendar %>%
   # adding year_first, panel_dateshift, fag_cycle & n_locvisits_per_fagcycle
   inner_join(
@@ -115,7 +118,7 @@ fag_stratum_grts_calendar_cycleid <-
     # scheme x moco x panel set
     fag_is_auxiliary = str_detect(
       field_activity_group,
-      "LOCEVAL|INST|SPATPOSIT|LEVREADDIVER|SAMPLPOINT"
+      "LOCEVAL|INST|SPATPOSIT|LEVREADDIVER|GWSURFLEVREAD|SAMPLPOINT"
     ),
     # some auxiliary FAGs are clustered as a common 'simplified FAG'; they are
     # deemed sufficiently compatible to consider them 'equal'; a single FAG will
@@ -214,7 +217,7 @@ fag_stratum_grts_calendar_cycleid <-
 
 ```{r eval=FALSE, include=FALSE}
 # use below code to explore the respective FAG cycles:
-fag_stratum_grts_calendar_cycleid %>%
+fag_stratum_grts_calendar_cycleid_pre %>%
   summarize(
     date_start = min(date_start),
     .by = c(fag_cycle, cycle_id)
@@ -222,7 +225,7 @@ fag_stratum_grts_calendar_cycleid %>%
   arrange(desc(fag_cycle), cycle_id)
 # code to explore occurring FAG groups per simplified FAG, at
 # location basis:
-fag_stratum_grts_calendar_cycleid %>%
+fag_stratum_grts_calendar_cycleid_pre %>%
   distinct(
     stratum,
     grts_address,
@@ -242,174 +245,7 @@ fag_stratum_grts_calendar_cycleid %>%
   pull(fag_grouping)
 ```
 
-## Deduplicating simplified FAGs in the same cycle ID; keep the superior FAG
-
-We define an object that determines the rank of FAGs within the same simplified FAG.
-A lower rank will receive higher priority; it will be used to replace other FAGs in the same cycle ID at the same location x stratum.
-
-```{r}
-simplified_fag_ranks <-
-  tribble(
-    ~fag_simplified, ~field_activity_group, ~simplification_rank,
-    "GWLEVREAD", "GWSURFLEVREADDIVERMAN", 1L,
-    "GWLEVREAD", "GWLEVREADDIVERMAN", 2L,
-    "GWLEVREAD", "GWLEVREADDIVER", 3L
-  ) %>%
-  mutate(
-    fag_simplified = factor(
-      fag_simplified,
-      levels = levels(fag_stratum_grts_calendar_cycleid$fag_simplified)
-    ),
-    field_activity_group = factor(
-      field_activity_group,
-      levels = levels(fag_stratum_grts_calendar_cycleid$field_activity_group)
-    )
-  )
-```
-
-Checking that `fag_stratum_grts_calendar_cycleid` has no FAGs grouped into simplified FAGs that are missed by `simplified_fag_ranks`.
-
-```{r}
-fag_stratum_grts_calendar_cycleid %>%
-  filter(
-    fag_simplifiable,
-    n() > 1,
-    .by = c(stratum, grts_address, fag_cycle_months, cycle_id, fag_simplified)
-  ) %>%
-  distinct(fag_simplified, field_activity_group) %>%
-  inner_join(
-    simplified_fag_ranks,
-    join_by(fag_simplified, field_activity_group),
-    relationship = "one-to-one",
-    unmatched = c("error", "drop")
-  ) %>%
-  invisible()
-```
-
-Replacing FAG with most superior one if more than one FAG is present for a simplified FAG, at each location x stratum and per FAG cycle ID.
-At the same time, we gather the schemes for which each auxiliary FAG (as represented by the simplified FAG) is serving, either at the occasion itself (planned for this scheme), or also for a later occasion in the same FAG cycle ID.
-The latter distinction is given by the `is_current_occasion` column in the `scheme_moco_ps` tibbles.
-The (upcoming) start and end dates of the linked planned occasions are also added in these tibbles for each of these involved schemes.
-
-```{r}
-fag_stratum_grts_calendar_cycleid <-
-  fag_stratum_grts_calendar_cycleid %>%
-  left_join(
-    simplified_fag_ranks,
-    join_by(fag_simplified, field_activity_group),
-    relationship = "many-to-one"
-  ) %>%
-  mutate(
-    field_activity_group = case_when(
-      fag_simplifiable & !is.na(simplification_rank) ~
-        first(
-          field_activity_group[simplification_rank == min(simplification_rank)]
-        ),
-      .default = field_activity_group
-    ),
-    # following code is to replace scheme_moco_ps by the aggregation of all
-    # involved scheme_moco_ps tibbles per auxiliary fag_simplified in order to
-    # track all served schemes after later FAG removals (next section). This is
-    # done in several steps.
-    #
-    # 1. add the start and end dates to scheme_moco_ps (for auxiliary &
-    # non-auxiliary FAGs)
-    scheme_moco_ps_dates = pmap(
-      list(
-        scheme_moco_ps,
-        date_start,
-        date_end
-      ),
-      function(smp, ds, de) {
-        bind_cols(
-          smp,
-          tibble(
-            date_start_upcoming = ds,
-            date_end_upcoming = de
-          )
-        )
-      }
-    ),
-    # 2. combine the scheme_moco_ps tibbles per group as one tibble, for
-    # auxiliary FAGs
-    scheme_moco_ps_lump = if_else(
-      fag_is_auxiliary,
-      list(scheme_moco_ps_dates),
-      list(NULL)
-    ),
-    scheme_moco_ps_lump = map(scheme_moco_ps_lump, function(df_list) {
-      if (is.null(df_list)) {
-        return(NULL)
-      }
-      list_rbind(df_list)
-    }),
-    # 3. for the auxiliary FAGs, add the start date of the current FAG occasion;
-    # drop older linked dates & keep only the first date for each scheme;
-    # determine whether it matches the current FAG occasion
-    scheme_moco_ps_lump_2 = map2(
-      scheme_moco_ps_lump,
-      date_start,
-      function(smpl, ds) {
-        if (is.null(smpl)) {
-          return(NULL)
-        }
-        bind_cols(smpl, tibble(date_start_current_occasion = ds)) %>%
-          filter(date_start_upcoming >= date_start_current_occasion) %>%
-          filter(
-            date_start_upcoming == min(date_start_upcoming),
-            .by = c(scheme, module_combo_code, panel_set)
-          ) %>%
-          mutate(
-            is_current_occasion =
-              date_start_current_occasion == date_start_upcoming
-          ) %>%
-          select(-date_start_current_occasion)
-      }
-    ),
-    # 4. directly add is_current_occasion = TRUE for non-auxiliary FAGs
-    scheme_moco_ps = map2(
-      scheme_moco_ps_lump_2,
-      scheme_moco_ps_dates,
-      function(smpl, smpd) {
-        if (is.null(smpl)) {
-          smpd %>% mutate(is_current_occasion = TRUE)
-        } else {
-          smpl
-        }
-      }
-    ),
-    .by = c(
-      stratum,
-      grts_address,
-      starts_with("fag_"),
-      n_locvisits_per_fagcycle,
-      cycle_id
-    )
-  ) %>%
-  select(
-    -simplification_rank,
-    -scheme_moco_ps_dates,
-    -scheme_moco_ps_lump,
-    -scheme_moco_ps_lump_2
-  ) %>%
-  # deduplicate FAG occasions due to the simplification. Since we aligned
-  # scheme_moco_ps, these cannot differ within a group where FAG simplification
-  # has been done
-  distinct()
-```
-
-Checking that dropping `fag_simplifiable` and `fag_simplified` does not generate duplicates, meaning that each occasion of `fag_simplified` corresponds to exactly one FAG.
-
-```{r}
-stopifnot(
-  fag_stratum_grts_calendar_cycleid %>%
-    select(-fag_simplifiable, -fag_simplified) %>%
-    distinct() %>%
-    nrow() == nrow(fag_stratum_grts_calendar_cycleid)
-)
-```
-
-## Dropping superfluous revisits for the same (simplified) auxiliary FAG and cycle ID
+## Dropping LOCEVAL occasions based on available assessments
 
 Specifically for FAGs with a LOCEVAL activity, we first require that an occasion is not planned too soon after an already available assessment date, if one exists.
 If the year difference between assessment date and the FAG occasion is not larger than the cycle duration, then the FAG occasion can be dropped.
@@ -425,9 +261,8 @@ loceval_fags <-
   filter(str_detect(field_activity_group, "LOCEVAL")) %>% 
   pull(field_activity_group) %>% 
   unique()
-fag_stratum_grts_calendar_result <-
-  fag_stratum_grts_calendar_cycleid %>%
-  select(-fag_simplifiable, -fag_simplified) %>%
+fag_stratum_grts_calendar_cycleid_pre_2 <-
+  fag_stratum_grts_calendar_cycleid_pre %>%
   add_assessment_data() %>%
   filter(
     !(field_activity_group %in% loceval_fags) |
@@ -439,12 +274,213 @@ fag_stratum_grts_calendar_result <-
   drop_assessment_data()
 ```
 
-Now, for each cycle ID, we demand that (simplified) FAGs occur no more than the expected `n_locvisits_per_fagcycle`.
+
+## Deduplicating simplified FAGs in the same cycle ID; keep the superior FAG
+
+We define an object that determines the rank of FAGs within the same simplified FAG.
+A lower rank will receive higher priority; it will be used to replace other FAGs in the same cycle ID at the same location x stratum.
+
+```{r}
+simplified_fag_ranks <-
+  tribble(
+    ~fag_simplified, ~field_activity_group, ~simplification_rank,
+    "GWLEVREAD", "GWSURFLEVREAD", 1L,
+    "GWLEVREAD", "GWSURFLEVREADDIVERMAN", 2L,
+    "GWLEVREAD", "GWLEVREADDIVERMAN", 3L,
+    "GWLEVREAD", "GWLEVREADDIVER", 4L
+  ) %>%
+  mutate(
+    fag_simplified = factor(
+      fag_simplified,
+      levels = levels(fag_stratum_grts_calendar_cycleid_pre_2$fag_simplified)
+    ),
+    field_activity_group = factor(
+      field_activity_group,
+      levels = levels(fag_stratum_grts_calendar_cycleid_pre_2$field_activity_group)
+    )
+  )
+```
+
+Checking that `fag_stratum_grts_calendar_cycleid_pre_2` has no FAGs grouped into simplified FAGs that are missed by `simplified_fag_ranks`.
+
+```{r}
+fag_stratum_grts_calendar_cycleid_pre_2 %>%
+  filter(
+    fag_simplifiable,
+    n() > 1,
+    .by = c(stratum, grts_address, fag_cycle_months, cycle_id, fag_simplified)
+  ) %>%
+  distinct(fag_simplified, field_activity_group) %>%
+  inner_join(
+    simplified_fag_ranks,
+    join_by(fag_simplified, field_activity_group),
+    relationship = "one-to-one",
+    unmatched = c("error", "drop")
+  ) %>%
+  invisible()
+```
+
+Below, we replace FAGs with the most superior one if more than one FAG is present for a simplified FAG, at each stratum combination x GRTS address (see above) and per FAG cycle ID.
+At the same time, we gather the schemes for which each occasion of an auxiliary FAG (as represented by the simplified FAG) within a FAG cycle ID is serving.
+This can happen either at the occasion itself (planned for this scheme), or also for a later occasion.
+The latter distinction is given by the `is_current_occasion` column in the `scheme_moco_ps` tibbles.
+The (upcoming) start and end dates of the linked planned occasions (within the same FAG cycle ID) are also added in these tibbles for each of these involved schemes.
+
+By applying all this at the level of a stratum _combination_, matching occasions can later be generated in an optimal manner (see \@ref(dropping)): a matching occasion is a selected FAG occasion that applies across strata.
+It can either originate from already identical FAG occasions among different strata, or as a result of grouping several different FAG occasions across strata withing the same FAG cycle ID.
+The `stratum` attribute of each original FAG occasion is included in the `scheme_moco_ps` tibbles.
+
+Below, a `strata` column is generated to mark stratum combinations (hence matching occasions) specifically for occasions of auxiliary FAGs.
+Widening the concept of the `strata` column to other FAGs will happen in section \@ref(dropping) where the `strata` column will be updated.
+Note that the `strata` column contains a single stratum when FAG occasions are not matching or when the stratum cannot be combined with other strata.
+
+```{r}
+fag_stratum_grts_calendar_cycleid <-
+  fag_stratum_grts_calendar_cycleid_pre_2 %>%
+  left_join(
+    simplified_fag_ranks,
+    join_by(fag_simplified, field_activity_group),
+    relationship = "many-to-one"
+  ) %>%
+  # define stratum combinations to gather and simplify auxiliary FAG occasions
+  mutate(
+    stratum_combination_aux_fag = if_else(
+      fag_is_auxiliary & str_detect(stratum, lentic_types_regex),
+      "lentic_combined",
+      stratum
+    ) %>% 
+      factor(levels = c(levels(stratum), "lentic_combined"))
+  ) %>% 
+  relocate(stratum_combination_aux_fag, .before = stratum) %>% 
+  mutate(
+    # apply the simplification
+    field_activity_group = case_when(
+      fag_simplifiable & !is.na(simplification_rank) ~
+        first(
+          field_activity_group[simplification_rank == min(simplification_rank)]
+        ),
+      .default = field_activity_group
+    ),
+    # storing involved strata per stratum combination
+    strata = list(sort(unique(stratum))),
+    # following code is to replace scheme_moco_ps by the aggregation of all
+    # involved scheme_moco_ps tibbles per auxiliary fag_simplified in order to
+    # track all served schemes after later FAG removals (next section). This is
+    # done in several steps.
+    #
+    # 1. add stratum, start and end dates to scheme_moco_ps (for auxiliary &
+    # non-auxiliary FAGs)
+    scheme_moco_ps_dates_stratum = pmap(
+      list(
+        scheme_moco_ps,
+        stratum,
+        date_start,
+        date_end
+      ),
+      function(smp, strt, ds, de) {
+        bind_cols(
+          smp,
+          tibble(
+            stratum = strt,
+            date_start_upcoming = ds,
+            date_end_upcoming = de
+          )
+        )
+      }
+    ),
+    # 2. combine the scheme_moco_ps tibbles per group as one tibble, for
+    # auxiliary FAGs
+    scheme_moco_ps_lump = if_else(
+      fag_is_auxiliary,
+      list(scheme_moco_ps_dates_stratum),
+      list(NULL)
+    ),
+    scheme_moco_ps_lump = map(scheme_moco_ps_lump, function(df_list) {
+      if (is.null(df_list)) {
+        return(NULL)
+      }
+      list_rbind(df_list)
+    }),
+    # 3. for the auxiliary FAGs, add the start date of the current FAG occasion;
+    # drop older linked dates; determine whether it matches the current FAG
+    # occasion
+    scheme_moco_ps_lump_2 = map2(
+      scheme_moco_ps_lump,
+      date_start,
+      function(smpl, ds) {
+        if (is.null(smpl)) {
+          return(NULL)
+        }
+        bind_cols(smpl, tibble(date_start_current_occasion = ds)) %>%
+          filter(date_start_upcoming >= date_start_current_occasion) %>%
+          mutate(
+            is_current_occasion =
+              date_start_current_occasion == date_start_upcoming
+          ) %>%
+          select(-date_start_current_occasion)
+      }
+    ),
+    # 4. directly add is_current_occasion = TRUE for non-auxiliary FAGs
+    scheme_moco_ps = map2(
+      scheme_moco_ps_lump_2,
+      scheme_moco_ps_dates_stratum,
+      function(smpl, smpds) {
+        if (is.null(smpl)) {
+          smpds %>% mutate(is_current_occasion = TRUE)
+        } else {
+          smpl
+        }
+      }
+    ),
+    .by = c(
+      stratum_combination_aux_fag,
+      grts_address,
+      starts_with("fag_"),
+      n_locvisits_per_fagcycle,
+      cycle_id
+    )
+  ) %>%
+  select(
+    -simplification_rank,
+    -scheme_moco_ps_dates_stratum,
+    -scheme_moco_ps_lump,
+    -scheme_moco_ps_lump_2
+  ) %>%
+  # deduplicate FAG occasions due to the simplification. Since we aligned
+  # scheme_moco_ps, these cannot differ within a group where FAG simplification
+  # has been done
+  distinct() %>% 
+  relocate(strata, .before = stratum)
+```
+
+Checking that dropping `fag_simplifiable` and `fag_simplified` does not generate duplicates, meaning that each occasion of `fag_simplified` corresponds to exactly one FAG.
+
+```{r}
+stopifnot(
+  fag_stratum_grts_calendar_cycleid %>%
+    select(-fag_simplifiable, -fag_simplified) %>%
+    distinct() %>%
+    nrow() == nrow(fag_stratum_grts_calendar_cycleid)
+)
+```
+
+## Dropping superfluous revisits for the same (simplified) auxiliary FAG and cycle ID {#dropping}
+
+For each cycle ID, we demand that (simplified) FAGs occur no more than the expected `n_locvisits_per_fagcycle`.
+
+At the same time, the occasions of auxiliary FAGs are matched within the same FAG cycle ID and potentially across strata from the same stratum combination.
+Later, the stratum combination level is widened to cover all (identical) FAG occasions, not only for the auxiliary ones.
+Then, the data frame is summarized to unique rows after dropping the `stratum` column.
+In this process, `scheme_moco_ps` tibbles from multiple rows are merged and the `strata` column is updated accordingly.
+
+As a result, matching FAG occasions are represented by a single row and they are defined by the `strata` column containing more than one stratum.
+
 Note that we also drop subsequently orphaned ADHOC FAGs, once more, if they were kept in this workflow.
 
 ```{r}
-fag_stratum_grts_calendar_result <-
-  fag_stratum_grts_calendar_result %>%
+fag_strata_grts_calendar_result_pre <-
+  fag_stratum_grts_calendar_cycleid %>%
+  select(-fag_simplifiable, -fag_simplified) %>%
   filter(
     !fag_is_auxiliary |
       n() <= n_locvisits_per_fagcycle |
@@ -454,7 +490,7 @@ fag_stratum_grts_calendar_result <-
       # FAGs.
       date_start %in% head(sort(unique(date_start)), first(n_locvisits_per_fagcycle)),
     .by = c(
-      stratum,
+      stratum_combination_aux_fag,
       grts_address,
       field_activity_group,
       fag_cycle,
@@ -471,7 +507,7 @@ fag_stratum_grts_calendar_result <-
       # water schemes.
       date_end == min(date_end),
     .by = c(
-      stratum,
+      stratum_combination_aux_fag,
       grts_address,
       field_activity_group,
       fag_cycle,
@@ -480,6 +516,30 @@ fag_stratum_grts_calendar_result <-
       date_start
     )
   ) %>%
+  # in scheme_moco_ps, for FAGs with a READDIVER activity, set the dates of
+  # irrelevant occasions to missing, i.e. for the occasions that don't follow
+  # the pure panel intervals of the cases with isTRUE(is_current_occasion).
+  # Those irrelevant occasions should never be used as a drop-in when the
+  # intended FAG occasion gets retarded; they can be regarded as misleading.
+  # Their existence is explained by the combination of multiple strata or of
+  # scheme x moco x panel sets.
+  mutate(
+    scheme_moco_ps = map2(
+      field_activity_group,
+      scheme_moco_ps,
+      function(fag, smp) {
+        if (str_detect(fag, "READDIVER|GWSURFLEVREAD")) {
+          smp %>% 
+            mutate(across(
+              starts_with("date"),
+              \(x) if_else(is_current_occasion, x, NA_Date_)
+            ))
+        } else {
+          smp
+        }
+      }
+    )
+  ) %>% 
   {
     if (params$keep_adhoc_acts) {
       # once more filter out orphaned ADHOC activities
@@ -500,21 +560,67 @@ fag_stratum_grts_calendar_result <-
       .
     }
   } %>%
+  # adding a more liberal form of stratum_combination_aux_fag in order to also
+  # combine all FAG occasions happening on the same date and GRTS address, for
+  # specific strata
+  mutate(
+    stratum_combination_any_fag = if_else(
+      str_detect(stratum, lentic_types_regex),
+      "lentic_combined",
+      stratum
+    ) %>% 
+      factor(levels = c(levels(stratum), "lentic_combined"))
+  ) %>% 
   # drop unneeded columns
-  select(-starts_with("fag_"), -n_locvisits_per_fagcycle, -cycle_id) %>%
-  # dropping cycle_id leads to some more duplicates (wrt GW sampling), so
-  # deduplicating. We need to integrate scheme_moco_ps tibbles where needed.
-  summarize(
-    scheme_moco_ps_nested = list(scheme_moco_ps),
-    .by = !scheme_moco_ps
+  select(
+    -starts_with("fag_"),
+    -n_locvisits_per_fagcycle,
+    -cycle_id,
+    -stratum,
+    -stratum_combination_aux_fag
   ) %>%
-  mutate(scheme_moco_ps = map(scheme_moco_ps_nested, function(df_list) {
-    list_rbind(df_list) %>% distinct()
-  })) %>%
-  relocate(scheme_moco_ps) %>%
-  select(-scheme_moco_ps_nested) %>%
+  # Dropping stratum leads to duplicates. Also dropping n_locvisits_per_fagcycle
+  # leads to some more duplicates (because some units are member of both panel
+  # sets in SURF_03.4_lentic), so deduplicating. Moreover, dropping
+  # stratum_combination_aux_fag and replacing with stratum_combination_any_fag
+  # has led to more duplicates, as intended: this will specifically generate
+  # matching occasions for non-auxiliary FAGs. We need to integrate
+  # scheme_moco_ps tibbles and strata vectors where needed.
+  summarize(
+    strata_nested = list(strata),
+    scheme_moco_ps_nested = list(scheme_moco_ps),
+    .by = !c(scheme_moco_ps, strata)
+  ) %>%
+  mutate(
+    strata = map(strata_nested, function(vec_list) {
+      list_c(vec_list) %>% unique() %>% sort()
+    }),
+    scheme_moco_ps = map(scheme_moco_ps_nested, function(df_list) {
+      list_rbind(df_list) %>% distinct()
+    })
+  ) %>%
+  relocate(scheme_moco_ps, strata) %>%
+  select(
+    -strata_nested,
+    -scheme_moco_ps_nested,
+    -stratum_combination_any_fag
+  ) %>%
   relocate(field_activity_group, rank, .after = last_col()) %>%
-  arrange(stratum, grts_address, date_start, rank, date_end, field_activity_group)
+  arrange(grts_address, date_start, rank, date_end, field_activity_group)
+```
+
+Checking that the strata in `scheme_moco_ps` are the same as those in `strata`.
+
+```{r}
+stopifnot(
+  fag_strata_grts_calendar_result_pre %>% 
+    mutate(
+      strata_2 = map(scheme_moco_ps, \(x) sort(unique(x$stratum))),
+      test = map2_lgl(strata, strata_2, \(x, y) identical(x, y))
+    ) %>% 
+    pull(test) %>% 
+    all()
+)
 ```
 
 
@@ -593,7 +699,7 @@ if (curl::has_internet()) {
 The targetpanels of the old spatiotemporal samples are prefixed with `"OLD"` so that a clear distinction is made between:
 
 - these old targetpanels, which will only apply to 'imported' FAG occasions and the composition of which remains frozen;
-- the current targetpanels, which are directly linked to the location regardless of the location.
+- the current targetpanels, which are directly linked to the spatial sampling unit and follow the current design settings.
 Their composition can change in time due to the use of spare units, a change of spatial sampling frame and so on.
 
 First creating  some helper objects.
@@ -629,10 +735,13 @@ units_extra_0.13.1 <-
     join_by(scheme, stratum, grts_address)
   )
 
-# create helper object with first READDIVER occasion in new calendar
+# create helper object with first READDIVER|GWSURFLEVREAD occasion in new
+# calendar
 first_diverreads_new <-
-  fag_stratum_grts_calendar_result %>%
-  filter(str_detect(field_activity_group, "READDIVER")) %>%
+  fag_strata_grts_calendar_result_pre %>%
+  filter(str_detect(field_activity_group, "READDIVER|GWSURFLEVREAD")) %>%
+  unnest_longer(strata) %>% 
+  rename(stratum = strata) %>% 
   summarize(
     first_date_start = min(date_start),
     .by = c(stratum, grts_address, field_activity_group)
@@ -732,26 +841,32 @@ cal_old_continuation <-
     date_end_upcoming = date_end,
     is_current_occasion = TRUE
   ) %>%
-  nest(scheme_moco_ps = c(
-    scheme,
-    module_combo_code,
-    panel_set,
-    date_start_upcoming,
-    date_end_upcoming,
-    is_current_occasion
-  )) %>%
-  relocate(scheme_moco_ps, targetpanel)
+  # nesting stratum by row, since the involved strata are not to be combined
+  # sensu stratum_combination_any_fag
+  mutate(strata = map(stratum, \(x) x)) %>% 
+  nest(
+    scheme_moco_ps = c(
+      scheme,
+      module_combo_code,
+      panel_set,
+      stratum,
+      date_start_upcoming,
+      date_end_upcoming,
+      is_current_occasion
+    )
+  ) %>%
+  relocate(scheme_moco_ps, strata, targetpanel)
 ```
 
 Stitching the old and current FAG calendar.
 
 ```{r}
-fag_stratum_grts_calendar_result <-
+fag_strata_grts_calendar_result <-
   bind_rows(
     cal_old_continuation %>% select(-targetpanel),
-    fag_stratum_grts_calendar_result
+    fag_strata_grts_calendar_result_pre
   ) %>%
-  arrange(stratum, grts_address, date_start, rank, date_end, field_activity_group)
+  arrange(grts_address, date_start, rank, date_end, field_activity_group)
 ```
 
 
@@ -767,8 +882,8 @@ Also, we add assessment data including the replacement locations substituted in 
 
 ```{r}
 set.seed(20250127)
-fag_stratum_grts_calendar <-
-  fag_stratum_grts_calendar_result %>%
+fag_strata_grts_calendar <-
+  fag_strata_grts_calendar_result %>%
   {
     if (params$keep_adhoc_acts) {
       filter(., !str_detect(field_activity_group, "ADHOC")) %>%
@@ -800,30 +915,12 @@ fag_stratum_grts_calendar <-
       .
     }
   } %>%
-  arrange(stratum, grts_address, date_start, rank, date_end, field_activity_group) %>%
-  add_assessment_data()
+  arrange(grts_address, date_start, rank, date_end, field_activity_group)
 ```
 
 Keeping ADHOC FAGs in the calendar (if they were kept in this workflow) is only done to not overlook this substantial investment.
 Of course, their actual occurrence in space and time will be different, so that when implementing this calendar the ADHOC FAGs will be dropped.
 
-Uncertainties in the sampling frame cause duplication of GRTS addresses in the (generated) sample because multiple strata can be connected to the same GRTS address.
-Below object makes abstraction of this and only keeps unique, final GRTS addresses.
-However, except for some types that can be combined at the same GRTS address, this reduction by GRTS address will not happen in reality since the sample sizes must be maintained!
-
-```{r}
-fag_grts_calendar <-
-  fag_stratum_grts_calendar %>%
-  distinct(
-    grts_address_final,
-    date_start,
-    date_end,
-    date_interval,
-    field_activity_group,
-    rank
-  ) %>%
-  arrange(grts_address_final, date_start, rank, date_end, field_activity_group)
-```
 
 ### Displaying an aggregation of the FAG calendar
 
@@ -835,7 +932,7 @@ if (params$update_spatiotemp_gsheet) {
   gs_id <- "1vqxRmWVuc39HCF15K6xZhJEa5ls7Z7uF_xsEr_swQdk"
   ws_name_prefix <- str_c(str_flatten(modules$code_short), " | ")
 
-  fag_stratum_grts_calendar %>%
+  fag_strata_grts_calendar %>%
     count(date_interval, rank, field_activity_group) %>%
     pivot_wider(
       names_from = field_activity_group,
@@ -858,10 +955,9 @@ if (params$update_spatiotemp_gsheet) {
 for (name in c(
   "fag_stratum_grts_calendar_cycleid",
   "cal_old_continuation",
-  "fag_stratum_grts_calendar_result",
-  "fag_stratum_grts_calendar",
-  "fag_stratum_grts_calendar$scheme_moco_ps[[1]]",
-  "fag_grts_calendar"
+  "fag_strata_grts_calendar_result",
+  "fag_strata_grts_calendar",
+  "fag_strata_grts_calendar$scheme_moco_ps[[1]]"
 )) {
   cat(name, "\n")
   glimpse(eval(str2lang(name)))

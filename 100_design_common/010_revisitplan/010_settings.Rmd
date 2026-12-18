@@ -184,6 +184,12 @@ pan_transmon_schemes <-
 pan_effectmon_schemes <-
   pan_transmon_schemes %>%
   filter(scheme != "SURF_07.2")
+# Since for scheme GW_05.1_aq another piezometer is required further from the
+# spatial sampling unit, we should never list it as a member scheme for
+# pan_effectmon modules:
+pan_effectmon_schemes <-
+  pan_effectmon_schemes %>%
+  filter(scheme != "GW_05.1_aq")
 mbaa_mne_phase_1_schemes <-
   n2khab_schemes %>%
   filter(attribute_1 %in% c("GW", "SURF", "SOIL"), tag_1 == "focal") %>%
@@ -394,7 +400,10 @@ modules <- tribble(
       str_detect(module, "pan_effectmon") ~ 7L,
       .default = 1L
     ),
-    month_first_soil = 1L
+    month_first_soil = case_when(
+      str_detect(module, "pan_effectmon") ~ 7L,
+      .default = 1L
+    )
   ) %>%
   bind_cols(
     tibble(
@@ -780,7 +789,7 @@ module_scheme_props <-
 ```
 
 
-## Defining activities and activity sequences
+## Defining activities, activity groups and activity sequences
 
 Activities are specific actions needed to collect data or to support the data collection.
 
@@ -788,6 +797,8 @@ Their definition and their planning, linked to the data collection needs, are es
 
 Reading the list of activities and their attributes.
 Note that only part of activities are field activities.
+While the data source may contain multiple versions of the same activity, only the most recent one is kept while reading.
+Note that 'the most recent one' does not mean that it is 'still in use'; we will apply that restriction after reading `activity_sequences` (further below).
 
 ```{r read-gsheet-activities, message = FALSE, warning = FALSE, include=FALSE}
 if (
@@ -798,12 +809,13 @@ if (
   read_sheet(
     ss = gs_id_envvars,
     sheet = "activities",
-    range = "A:G",
-    col_types = "ccllllc"
+    range = "A:H",
+    col_types = "cccllllc"
   ) %>%
     mutate(
+      rep_version = as.numeric_version(rep_version),
       across(c(activity, activity_name), fct),
-      protocol = factor(protocol)
+      across(c(protocol, rep_version), factor)
     ) %>%
     write_vc(
       file = "activities",
@@ -820,7 +832,11 @@ activities <-
     file = "activities",
     root = file.path(datapath, "text/raw")
   ) %>%
-  as_tibble()
+  as_tibble() %>% 
+  mutate(
+    rep_version = rep_version %>% as.character() %>% as.numeric_version()
+  ) %>% 
+  filter(rep_version == max(rep_version), .by = activity)
 ```
 
 An **activity sequence** is a set of activities that are tied together at location level for a specific scheme, with a specific chronological order.
@@ -831,10 +847,63 @@ An **activity group** is a set of activities with the same panel design (panel c
 The activity group to which an activity belongs depends on the applicable activity sequence.
 This is due to the fact that different schemes require only _partly_ overlapping activities, hence a different activity sequence.
 
-Also, different schemes may apply to the same location, hence different activity sequences may be applicable at one location.
+All activities in an activity sequence are assigned to activity groups: an activity group can also consist of a single activity.
+This way, we define the activity sequences with the activity groups; the latter are defined separately.
 
-Reading the list of activity sequences and the corresponding activities, chronology and activity groups.
+Note that different activity sequences may be applicable at one location since different schemes may apply to the same location.
 
+Reading the list of activity groups.
+While the data source may contain multiple versions of the same activity group, only the most recent one is kept while reading.
+Note that 'the most recent one' does not mean that it is 'still in use'; we will apply that restriction after reading `activity_sequences`.
+
+```{r read-gsheet-activity-groups, message = FALSE, warning = FALSE, include=FALSE}
+if (
+  !file.exists(file.path(datapath, "text/raw/activity_groups.yml")) ||
+    params$update_raw_textdata
+) {
+  gs_id_envvars <- "1gJb2nY-Cs-SCNMpz0sGFslb0j69mzNx5BJu9tQXpHfc"
+  read_sheet(
+    ss = gs_id_envvars,
+    sheet = "activity_groups",
+    range = "A:C",
+    col_types = "ccc"
+  ) %>%
+    mutate(
+      activity_group = factor(activity_group),
+      activity_group_version = factor(as.numeric_version(
+        activity_group_version
+      )),
+      activity = factor(activity, levels = levels(activities$activity))
+    ) %>%
+    write_vc(
+      file = "activity_groups",
+      root = file.path(datapath, "text/raw"),
+      optimize = FALSE,
+      strict = FALSE
+    )
+}
+```
+
+```{r read-activitygroups}
+activity_groups <-
+  read_vc(
+    file = "activity_groups",
+    root = file.path(datapath, "text/raw")
+  ) %>%
+  as_tibble() %>% 
+  mutate(
+    activity_group_version = activity_group_version %>%
+      as.character() %>%
+      as.numeric_version()
+  ) %>% 
+  filter(
+    activity_group_version == max(activity_group_version),
+    .by = activity_group
+  )
+```
+
+Reading the list of activity sequences, each defining the chronology of activity groups.
+Only the current version of activity sequences is represented in the data source.
 
 ```{r read-gsheet-activity-sequences, message = FALSE, warning = FALSE, include=FALSE}
 if (
@@ -842,15 +911,13 @@ if (
     params$update_raw_textdata
 ) {
   gs_id_envvars <- "1gJb2nY-Cs-SCNMpz0sGFslb0j69mzNx5BJu9tQXpHfc"
-  read_sheet(ss = gs_id_envvars, sheet = "activity_sequences", col_types = "ciiclc") %>%
+  read_sheet(ss = gs_id_envvars, sheet = "activity_sequences", col_types = "ciicl") %>%
     mutate(
       activity_sequence = fct(activity_sequence),
-      activity = factor(activity, levels = activities$activity),
-      activity_group = fct_reorder(
-        factor(activity_group),
-        as.numeric(activity),
-        first
-      )
+      activity_group = factor(
+        activity_group,
+        levels = levels(activity_groups$activity_group)
+      ),
     ) %>%
     write_vc(
       file = "activity_sequences",
@@ -868,6 +935,22 @@ activity_sequences <-
     root = file.path(datapath, "text/raw")
   ) %>%
   as_tibble()
+```
+
+Checking that all activity groups in `activity_sequences` are defined.
+
+```{r}
+stopifnot(
+  all(activity_sequences$activity_group %in% activity_groups$activity_group)
+)
+```
+
+Checking that all activities in `activity_groups` are defined.
+
+```{r}
+stopifnot(
+  all(activity_groups$activity %in% activities$activity)
+)
 ```
 
 ## Setting (environmental) variables and associated (main) activities
@@ -1149,6 +1232,8 @@ stopifnot(
 
 'Field activity' can cover data collection, where it corresponds to 'main field activity' from above, but it is broader and also comprises installation or maintenance of in-situ instruments.
 
+#### Currently accepted field activities and field activity groups {#fafags}
+
 The field activities are a subset of the activities:
 
 ```{r construct-field-activities}
@@ -1157,7 +1242,6 @@ field_activities <-
   filter(is_field_activity) %>%
   select(starts_with("activity")) %>%
   rename_with(~ str_c("field_", .))
-field_activities
 ```
 
 ADHOCxxx field activities may be dropped from this result; see section \@ref(fag-panel-design) for explanation.
@@ -1170,16 +1254,72 @@ if (!params$keep_adhoc_acts) {
 }
 ```
 
-Several field activities necessarily belong together, depending on the applicable sequence of activities, as expressed by the `activity_sequence` variable.
+Further, we define 'field activity groups' (FAGs, see also section \@ref(fags)) as activity groups consisting of field activities.
+
+```{r}
+field_activity_groups <- 
+  activity_groups %>% 
+  semi_join(field_activities, join_by(activity == field_activity)) %>% 
+  select(activity_group, activity) %>%
+  rename_with(~ str_c("field_", .))
+```
+
+Now, we limit `field_activity_groups` and `field_activities` to those effectively represented by `activity_sequences`, hence 'currently accepted'.
+First, we store the 'full' versions as separate objects; they may serve specific needs in applications.
+
+```{r}
+field_activity_groups_all <- field_activity_groups
+field_activities_all <- field_activities
+field_activity_groups <- 
+  field_activity_groups %>% 
+  semi_join(
+    activity_sequences,
+    join_by(field_activity_group == activity_group)
+  )
+field_activities <- 
+  field_activities %>% 
+  semi_join(
+    field_activity_groups,
+    join_by(field_activity)
+  )
+```
+
+```{r}
+field_activities
+field_activity_groups
+```
+
+Checking that field activity groups contain all activities of the original corresponding activity groups, implicating that those activities are field activities.
+
+```{r}
+stopifnot(
+  activity_groups %>% 
+    semi_join(
+      field_activity_groups,
+      # without joining the activity
+      join_by(activity_group == field_activity_group)
+    ) %>% 
+    select(activity_group, activity) %>%
+    rename_with(~ str_c("field_", .)) %>% 
+    # compare to object with field_activities only
+    all.equal(field_activity_groups, check.attributes = FALSE)
+)
+```
+
+#### Field activities of (spatial subsets of) schemes per module
+
+Several field activities necessarily belong together, depending on the applicable sequence of activities, as expressed by the `activity_sequence` column in `activity_sequences`.
+
+Deriving object `field_activity_sequences`, which limits the object to _field_ activity groups.
 
 ```{r construct-field-activity-sequences}
 field_activity_sequences <-
   activity_sequences %>%
-  semi_join(field_activities, join_by(activity == field_activity)) %>%
-  rename(
-    field_activity = activity,
-    field_activity_group = activity_group
-  )
+  semi_join(
+    field_activity_groups,
+    join_by(activity_group == field_activity_group)
+  ) %>% 
+  rename(field_activity_group = activity_group)
 field_activity_sequences
 ```
 
@@ -1188,7 +1328,7 @@ Field activities can be linked to modules x schemes via the main field activity 
 Note that the term '_main_ field activity' is to be understood from the viewpoint of a variable (set) in a module x scheme, not just the module x scheme.
 In consequence, multiple 'main field activities' can be linked to a module x scheme, and they may come from target variables and other variables as well.
 
-Determining the main field activities per module x scheme, where useful split into spatial subsets (based on type properties in the target population) that will be linked to different activity sequences.
+Determining the main field activities per module x scheme.
   
 ```{r}
 mod_scheme_mainfieldactivity <-
@@ -1200,17 +1340,23 @@ mod_scheme_mainfieldactivity <-
     join_by(module, scheme),
     unmatched = c("error", "drop"),
     relationship = "many-to-one"
-  ) %>%
-  # modify some main field activities for non-core schemes:
-  mutate(
-    main_field_activity = case_when(
-      scheme == "GW_05.1_aq" &
-        !is_core_scheme &
-        main_field_activity == "SURFLEVREADDIVER" ~ "SURFLEVREADGAUGE",
-      .default = main_field_activity
-    ) %>%
-      factor(levels = levels(activities$activity))
   )
+```
+
+Checking that these main field activities are currently accepted.
+
+```{r}
+stopifnot(
+  all(
+    unique(mod_scheme_mainfieldactivity$main_field_activity) %in% 
+      field_activities$field_activity
+  )
+)
+```
+
+Where useful, split main field activities per module x scheme into spatial subsets (based on type properties in the target population) that will be linked to different activity sequences.
+
+```{r}
 mod_scheme_mainfieldactivity_subsets <-
   mod_scheme_mainfieldactivity %>%
   # Characterize all schemes with needed type features as needed to distinguish
@@ -1239,13 +1385,20 @@ Expanding with activity sequences using the `field_activity_sequences` dataset a
 mod_scheme_mainfieldactivity_actseq <-
   mod_scheme_mainfieldactivity_subsets %>%
   inner_join(
-    field_activity_sequences %>%
-      select(activity_sequence, field_activity),
+    field_activity_groups,
     join_by(main_field_activity == field_activity),
     unmatched = c("error", "drop"),
     relationship = "many-to-many"
   ) %>%
-  apply_activity_sequence_filters()
+  inner_join(
+    field_activity_sequences %>%
+      select(activity_sequence, field_activity_group),
+    join_by(field_activity_group),
+    unmatched = c("error", "drop"),
+    relationship = "many-to-many"
+  ) %>%
+  apply_activity_sequence_filters() %>%
+  select(-field_activity_group)
 ```
 
 Checking that each main field activity per module, scheme and spatial subset was translated to exactly one sequence (this checks the `apply_activity_sequence_filters()` function).
@@ -1254,6 +1407,11 @@ Checking that each main field activity per module, scheme and spatial subset was
 stopifnot(
   nrow(mod_scheme_mainfieldactivity_actseq) ==
     nrow(mod_scheme_mainfieldactivity_subsets)
+)
+stopifnot(
+  mod_scheme_mainfieldactivity_actseq %>% 
+    distinct(module, scheme, main_field_activity, in_aquatic_subset) %>% 
+    nrow() == nrow(mod_scheme_mainfieldactivity_actseq)
 )
 ```
 
@@ -1267,7 +1425,14 @@ mod_scheme_field_activity <-
   mutate(data = map2(activity_sequence, data, function(s, df) {
     field_activity_sequences %>%
       filter(activity_sequence == s) %>%
-      select(-activity_sequence)
+      select(-activity_sequence) %>% 
+      inner_join(
+        field_activity_groups,
+        join_by(field_activity_group),
+        relationship = "one-to-many",
+        unmatched = c("error", "drop")
+      ) %>% 
+      relocate(field_activity_group, .after = last_col())
   })) %>%
   unnest(data) %>%
   # don't keep incompatible combinations of spatial subsets and field
@@ -1296,14 +1461,14 @@ mod_scheme_field_activity <-
 For example, within a scheme there may be differences by type for explanatory or quality-control variables: scheme sections are only defined for target environmental variables, not additional ones.
 Another possible source are protocol variants that are scheme-specific _and_ have different costs.
 
-### Field activity groups of (spatial subsets of) schemes per module
+### Field activity groups of (spatial subsets of) schemes per module {#fags}
 
-The 'field activity groups' (FAGs) are those activity groups that exist of field activities.
+The 'field activity groups' (FAGs) are those activity groups that exist of field activities (see section \@ref(fafags)).
 Hence, a FAG is a set of _field_ activities with the same panel design _and_ which take place during the same location visit.
 
-We will construct FAGs per module, scheme and spatial subset by abstracting away the field activities and collapsing activity sequences, ranks and maximum ranks.
+We list the FAGs per module, scheme and spatial subset by abstracting away the field activities and collapsing activity sequences, ranks and maximum ranks.
 
-First, construct the FAGs while still retaining the activity sequence.
+First, simplify to FAG level while still retaining the activity sequence.
 
 ```{r}
 mod_scheme_actseq_fag <-
@@ -1349,7 +1514,8 @@ mod_scheme_fag <-
   summarize(
     rank = min(rank),
     max_rank = if (all(is.na(max_rank))) NA else max(max_rank, na.rm = TRUE),
-    actseqs = str_c(unique(activity_sequence), collapse = ", ") %>% factor(),
+    actseqs = str_c(sort(unique(activity_sequence)), collapse = ", ") %>% 
+      factor(),
     .by = c(
       module,
       scheme,
@@ -1493,8 +1659,8 @@ To prepare for updating the FAG calendar at the level of spatial sampling units,
 ```{r}
 locevalfag_spsubset_type_cycle <-
   field_activity_sequences %>%
-  filter(str_detect(field_activity, "LOCEVAL|SAMPLPOINT")) %>%
-  mutate(in_aquatic_subset = str_detect(field_activity, "AQ|SAMPLPOINT")) %>%
+  filter(str_detect(field_activity_group, "LOCEVAL|SAMPLPOINT")) %>%
+  mutate(in_aquatic_subset = str_detect(field_activity_group, "AQ|SAMPLPOINT")) %>%
   distinct(field_activity_group, in_aquatic_subset) %>%
   inner_join(
     type_spsubset_locevalcycle_default,
@@ -1661,8 +1827,8 @@ To prepare for updating the FAG calendar at the level of spatial sampling units,
 ```{r}
 bioticfag_spsubset_type_timing <-
   field_activity_sequences %>%
-  filter(str_detect(field_activity, "LOCEVAL|LSVI|SAMPLPOINT")) %>%
-  mutate(in_aquatic_subset = str_detect(field_activity, "AQ|SAMPLPOINT")) %>%
+  filter(str_detect(field_activity_group, "LOCEVAL|LSVI|SAMPLPOINT")) %>%
+  mutate(in_aquatic_subset = str_detect(field_activity_group, "AQ|SAMPLPOINT")) %>%
   distinct(field_activity_group, in_aquatic_subset) %>%
   inner_join(
     biotic_timing %>%
@@ -1733,7 +1899,8 @@ mod_scheme_ps_fag_paneldesign <-
   mutate(
     # revisit pattern of main periodicity
     revisit_pattern = case_when(
-      str_detect(field_activity_group, "READDIVER|ADHOC") ~ "pure_panel",
+      str_detect(field_activity_group, "READDIVER|ADHOC|GWSURFLEVREAD") ~ 
+        "pure_panel",
       str_detect(
         field_activity_group,
         "GW(SURF)?SHALL(CLEAN|SAMP)|SURF(LENT|LOT)DATACOLL"
@@ -1757,19 +1924,25 @@ mod_scheme_ps_fag_paneldesign <-
         field_activity_group,
         "^GWINST|^SURFINST|SOIL.*SAMP|^SPATPOSITGAUGE"
       ) ~ months(3),
-      str_detect(field_activity_group, "READDIVER") ~ months(6),
+      str_detect(field_activity_group, "READDIVER|GWSURFLEVREAD") ~ months(6),
       # ADHOC FAGs are tricky: they CAN occur anytime, anywhere, but are rather
       # rare! One approach is to artificially reduce the number of visits by
       # sampling visits. We will do that, but only at the very end.
       str_detect(field_activity_group, "ADHOC") ~ months(1),
-      field_activity_group == "SPATPOSITPIPE" & str_detect(scheme, "GW_05") ~ months(3),
-      field_activity_group == "SPATPOSITPIPE" & is_core_scheme ~ months(3),
+      str_detect(field_activity_group, "SPATPOSIT(PIPE|GROUNDLEVEL)") & 
+        str_detect(scheme, "GW_05") ~ months(3),
+      str_detect(field_activity_group, "SPATPOSIT(PIPE|GROUNDLEVEL)") & 
+        is_core_scheme ~ months(3),
       .default = years(1)
     ),
     # overruling the cycle duration that was set by the module
     enforced_cycle_duration_y = case_when(
       str_detect(field_activity_group, "^GWINST") |
-        field_activity_group %in% c("SURFINSTWELLDIVER", "SPATPOSITPIPE") ~ 6L,
+        field_activity_group %in% c(
+          "SURFINSTWELLDIVER",
+          "SPATPOSITPIPE",
+          "SPATPOSITGROUNDLEVEL"
+        ) ~ 6L,
       str_detect(scheme, "^GW") &
         field_activity_group %in% c("SURFINSTGAUGE", "SPATPOSITGAUGE") ~ 3L,
       .default = NA_integer_
@@ -1807,7 +1980,8 @@ mod_scheme_ps_fag_paneldesign <-
     # panels must be populated according to the GRTS series, allowing for more
     # spatial alignment with other FAG panel membership designs.
     auto_continuous_meas_ps2 =
-      str_detect(field_activity_group, "READDIVER") & panel_set == 2L,
+      str_detect(field_activity_group, "READDIVER|GWSURFLEVREAD") & 
+      panel_set == 2L,
     # in certain FAGs, panel membership will not be aligned with that of other
     # revisit designs by following the GRTS series, but by aligning the
     # 'switching to a next panel' with the fastest switching revisit design with
@@ -1822,7 +1996,7 @@ mod_scheme_ps_fag_paneldesign <-
     # automated, continuous manner within panel set 1.
     memship_alignfastest = (str_detect(scheme, "^GW") &
       field_activity_group %in% c("SURFINSTGAUGE", "SPATPOSITGAUGE")) |
-      (str_detect(field_activity_group, "READDIVER") & panel_set == 1L),
+      (str_detect(field_activity_group, "READDIVER|GWSURFLEVREAD") & panel_set == 1L),
     # 'Enddate addition' does not affect the start date of the next panel, but
     # only the end date of the current panel; this is used to make panels
     # overlap in time.
@@ -1836,16 +2010,40 @@ mod_scheme_ps_fag_paneldesign <-
       # evaluate locations one year beforehand:
       str_detect(field_activity_group, "LOCEVAL|SAMPLPOINT") &
         !str_detect(scheme, "^HQ") ~ years(-1),
+      # first step in doing quarterly GWINST activities outside the breeding
+      # season (see panel_dateshift_panelsubset for second step)
+      str_detect(field_activity_group, "^GWINST|^SPATPOSIT(PIPE|GROUNDLEVEL)") &
+        panel_period_main == months(3) ~ months(-3),
       # postpone the start of groundwater sampling & diver reading (to align
       # location visits)
       str_detect(field_activity_group, "GW(SURF)?SHALL(CLEAN|SAMP)") &
         (panel_set == 2L | cycle_duration_y < 6L) ~ months(6),
-      str_detect(field_activity_group, "READDIVER") ~ months(6),
+      str_detect(field_activity_group, "READDIVER|GWSURFLEVREAD") &
+        panel_set == 2L ~ months(6),
       # SURF_03.4 data collection starts in Q2 in lotic, and the same goes for P
       # in lentic
       fag_virtual == "SURFLENTDATACOLL_P" ~ months(3),
       field_activity_group == "SURFLOTDATACOLL" ~ months(3)
     ),
+    # apply a specific dateshift for a subset of the panels, as a second step in
+    # doing quarterly GWINST activities outside the breeding season. Note that
+    # this will be used to generate an uneven spread of panels over available
+    # periods, leading to temporal clustering instead
+    panel_dateshift_panelsubset = case_when(
+      str_detect(field_activity_group, "^GWINST|^SPATPOSIT(PIPE|GROUNDLEVEL)") &
+        panel_period_main == months(3) ~ months(-3)
+      ),
+    # define the selection pattern (as a string) to select the panels that get
+    # the specific dateshift. Each panel is represented by a single binary
+    # digit: 0 = no dateshift, 1 = with dateshift. The selection pattern has the
+    # minimum needed length to allow repetition over all considered panel
+    # visits.
+    panel_dateshift_panelsubset_pattern = ifelse(
+      !is.na(panel_dateshift_panelsubset),
+      "0110",
+      NA_character_
+    ) %>%
+      factor(),
     # optionally limit the number of subperiods in a main period; this causes
     # uneven coverage of the main period since only the first subperiod(s)
     # remain
@@ -1878,7 +2076,7 @@ Only to be considered if this causes enough location overlap between panels in t
 
 **Missing functionality**: provide extra auxiliary FAG occasions for the last (main) panel in a rotational design, as it is visited in the first year of a cycle already.
 
-ADHOC FAGs represent unexpected repair.
+ADHOC FAGs represent unexpected repair or protection measures.
 While given a pure panel design for now, their frequency will be reduced in two steps when crafting a field activity calendar:
 
 1. only retaining those ADHOC FAG occasions that occur together with another (non ADHOC) FAG, since ADHOC FAGs will not be undertaken on their own;
@@ -1891,6 +2089,7 @@ Here, we set the proportions to subsample remaining ADHOC FAGs:
 ```{r}
 samplingprop_adhocpipereplace <- 0.05
 samplingprop_adhocdiverreplace <- 0.05
+samplingprop_adhocprotection <- 0.05
 samplingprop_surfadhocgaugereplace <- 0.10
 ```
 
@@ -1912,6 +2111,7 @@ mod_scheme_ps_fag_paneldesign %>%
   summarize(
     scheme_first = first(scheme),
     scheme_last = last(scheme),
+    # schemes = str_flatten(sort(unique(scheme)), collapse = "|"),
     n_schemes = n_distinct(scheme),
     ps_min = min(panel_set),
     ps_max = max(panel_set),
@@ -2042,9 +2242,13 @@ for (name in c(
   "module_schemes",
   "module_targetpops",
   "activities",
+  "activity_groups",
   "activity_sequences",
   "mod_scheme_vars",
+  "field_activities_all",
+  "field_activity_groups_all",
   "field_activities",
+  "field_activity_groups",
   "field_activity_sequences",
   "biotic_timing",
   "bioticfag_spsubset_type_timing",
