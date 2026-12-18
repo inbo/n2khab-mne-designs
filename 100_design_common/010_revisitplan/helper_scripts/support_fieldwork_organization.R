@@ -1253,6 +1253,8 @@ scheme_moco_fa_fieldvar <-
 # FAG occasion, so that we can include some of the sampling unit attributes.
 main_year <- 2026
 fag_stratum_grts_calendar_shortterm_attribs <-
+  # note that fag_stratum_grts_calendar is created above and no longer available
+  # from the REP
   fag_stratum_grts_calendar %>%
   mutate(has_gw = map_lgl(
     scheme_moco_ps,
