@@ -1501,13 +1501,10 @@ fag_stratum_grts_calendar_shortterm_attribs <-
   # In lentic types, multiple strata can effectively occur at the same GRTS
   # address. Such rows represent duplicated FAG occasions. In some of these
   # cases (LOCEVALAQ) data must still be collected with reference to the
-  # specific stratum, but the actual fieldwork is just a single occasion. Since
-  # we need the distinction between strata for the terrestrial FAG occasions and
-  # because the sampling units always remain defined by grts_address x stratum,
-  # we don't change the object structure to reflect unique fieldwork events.
-  # However we do mark some FAG occasions as 'matching occasions' using a common
-  # string: these FAG occasions occur more than once across strata (and for some
-  # FAGs also across time) and can be executed as a single FAG occasion.
+  # specific stratum, but the actual fieldwork is just a single occasion. For
+  # this reason, we mark some FAG occasions as 'matching occasions' using a
+  # common string: these FAG occasions occur more than once across strata and
+  # can be executed as a single FAG occasion.
   mutate(
     matching_occasion = ifelse(
       str_detect(strata, "\\|"),
