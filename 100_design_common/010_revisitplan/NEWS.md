@@ -5,8 +5,9 @@ tag `rep_0.19.0`
 This version introduces several new field activity groups (FAGs) for groundwater
 schemes, and the panel designs of several auxiliary FAGs are updated. The
 concept of a matching FAG occasion is introduced and it is currenly used for
-lentic types. Spatial samples and spatiotemporal samples are unaffected in this
-REP version.
+lentic types. Spatial samples are unaffected in this REP version. Spatiotemporal
+samples have changed in GW_05.x (extra date intervals) and in SOIL_03.2 (early
+date intervals dropped).
 
 Changes to results
 ------------------
